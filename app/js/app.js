@@ -27,31 +27,41 @@
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function hasPending() { for (var k in pending) return true; return false; }
 
+  var TOAST_MS = 3500;
+
   function toast(text) {
     var bar = $('statusBar');
-    $('toast').textContent = text;
+    var el = $('toast');
     bar.classList.add('toasting');
+    // A long toast stays up until it has scrolled to the end and paused there.
+    var scrollMs = marquee(el, text);
     clearTimeout(toast.t);
     toast.t = setTimeout(function () {
+      marquee(el, '');
       bar.classList.remove('toasting');
       // The status text was hidden, so re-measure it in case it needs to scroll.
-      var el = $('statusText');
-      var text = el.getAttribute('data-text');
-      el.removeAttribute('data-text');
+      var statusEl = $('statusText');
+      var text = statusEl.getAttribute('data-text');
+      statusEl.removeAttribute('data-text');
       setStatusText(text || '');
-    }, 3500);
+    }, scrollMs ? Math.max(TOAST_MS, scrollMs + 2 * SCROLL_PAUSE_MS) : TOAST_MS);
   }
 
-  // Status text too long for the footer scrolls to the end, pauses, and jumps back. Unchanged text
-  // is skipped so the 5 s poll doesn't restart a running scroll. Speed is in rem so it looks the
-  // same at any resolution, since the layout scales with the viewport.
+  // Text too long for the footer scrolls to the end, pauses, and jumps back. Speed is in rem so it
+  // looks the same at any resolution, since the layout scales with the viewport.
   var SCROLL_REM_PER_S = 2;
   var SCROLL_PAUSE_MS = 2500;
 
+  // Unchanged text is skipped so the 5 s poll doesn't restart a running scroll.
   function setStatusText(text) {
     var el = $('statusText');
     if (el.getAttribute('data-text') === text) return;
     el.setAttribute('data-text', text);
+    marquee(el, text);
+  }
+
+  /** Shows `text` in a .marquee element, which must be visible. Returns the scroll time in ms, or 0 if it fits. */
+  function marquee(el, text) {
     clearTimeout(el.scrollTimer);
     el.classList.remove('scrolling');
     el.textContent = '';
@@ -60,7 +70,7 @@
     el.appendChild(span);
 
     var dist = el.scrollWidth - el.clientWidth;
-    if (dist <= 0) return;
+    if (dist <= 0) return 0;
     el.classList.add('scrolling');
     var remPx = parseFloat(getComputedStyle(document.documentElement).fontSize);
     var ms = Math.round(dist / (SCROLL_REM_PER_S * remPx) * 1000);
@@ -76,6 +86,7 @@
         el.scrollTimer = setTimeout(loop, ms + SCROLL_PAUSE_MS);
       }, SCROLL_PAUSE_MS);
     })();
+    return ms;
   }
 
   // ---- formatting --------------------------------------------------------
@@ -163,7 +174,7 @@
 
     if (!ready) setBadge(null);
     else if (!status.config.enabled) setBadge('Scheduler off', 'muted');
-    else if (la && la.ok && la.reason === 'manual' && tv === la.on) setBadge('Manual');
+    else if (la && la.ok && la.reason === 'manual' && tv === la.on && la.on !== status.eyeComfort.desired) setBadge('Manual');
     else if (sched.ok) setBadge('Scheduled');
     else setBadge(null);
 
@@ -288,6 +299,7 @@
     Luna.call(SERVICE + 'getStatus', {}, function (res) { onStatus(res, true); });
   }
 
+  // Keeps the current format if the preference can't be read.
   function loadTimeFormat() {
     Luna.call(SYSTEM_PREFS, { keys: ['timeFormat'] }, function (res) {
       if (!res.returnValue || (res.timeFormat !== 'HH12' && res.timeFormat !== 'HH24')) return;
@@ -318,6 +330,7 @@
     Luna.call(SERVICE + 'setConfig', { config: patch }, function (res) {
       saving = false;
       if (!onStatus(res)) {
+        // Roll the UI back to what the service has.
         if (status) draft = status.configAvailable === false ? null : clone(status.config);
         render();
       } else {
