@@ -88,7 +88,7 @@ main {
 
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Status text that scrolls when too long; see setStatusText() in app.js. */
+/* Status text and toasts that scroll when too long; see marquee() in app.js. */
 .marquee { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .marquee.scrolling { text-overflow: clip; }
 .marquee.scrolling span { display: inline-block; }
@@ -211,7 +211,7 @@ footer {
 .status-bar.error .dot { background: #ff6b6b; }
 .status-bar.error { color: #ff9a9a; }
 
-.toast { display: none; color: #ffb347; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.toast { display: none; color: #ffb347; -webkit-flex: 1; flex: 1; min-width: 0; }
 .status-bar.toasting .status-text { display: none; }
 .status-bar.toasting .toast { display: block; }
 .status-bar.toasting .dot { background: #ffb347; }
