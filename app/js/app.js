@@ -194,6 +194,9 @@
     if (ready && status.config.enabled && sched.error) problem(sched.error, true);
     if (la && !la.ok) problem('Could not change Eye Comfort Mode: ' + la.error, true);
     if (status.warning) problem(status.warning);
+    else if (ready && status.elevated && status.config.autostart && !status.autostartInstalled) {
+      problem('The boot hook isn\'t installed, so the schedule won\'t start after a reboot until you open this app.');
+    }
 
     if (problems.length) {
       renderStatusBar(level, problems.join(' · '));
