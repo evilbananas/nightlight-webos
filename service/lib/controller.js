@@ -33,7 +33,7 @@ function pickKnown(src) {
  *  - luna.call(uri, params, cb(err, payload))
  *  - store.load() -> object|null, store.save(object)
  *  - resolveTimezone(tzId) -> {latitude, longitude, label} | null
- *  - nameLocation(latitude, longitude) -> label | null
+ *  - nameLocation(latitude, longitude, cb(err, label|null)), async
  *
  * The schedule is edge-triggered: the TV setting is only written when the desired
  * state changes (or on startup / config change), so a manual change made in the
@@ -43,24 +43,15 @@ function Controller(opts) {
   this.luna = opts.luna;
   this.store = opts.store;
   this.resolveTimezone = opts.resolveTimezone;
-  this.nameLocation = opts.nameLocation || function () { return null; };
+  this.nameLocation = opts.nameLocation || function (lat, lon, cb) { cb(null, null); };
   this.now = opts.now || Date.now;
   this.log = opts.log || function () {};
   // Without the saved config we'd schedule with defaults, so stay idle until restarted with access.
   this.configAvailable = !(this.store && this.store.available && !this.store.available());
   this.config = assign(clone(schedule.DEFAULT_CONFIG), pickKnown(this.store && this.store.load()));
-  // Coordinates saved before places were named. With no nearby place this runs again on each start.
+  // Coordinates saved before places were named have a null label. '' means none was found nearby.
   var loc = this.config.location;
-  if (loc && !loc.label) {
-    loc.label = this.nameLocation(loc.latitude, loc.longitude);
-    if (loc.label && this.configAvailable && this.store) {
-      try {
-        this.store.save(this.config);
-      } catch (e) {
-        this.log('Failed to save location name: ' + e.message);
-      }
-    }
-  }
+  if (loc && typeof loc.label !== 'string') this.labelLocation();
   this.offset = null; // UTC offset in minutes reported by the TV; null = use process timezone
   this.timezone = null;
   this.tzLocation = null; // coordinates of the TV's timezone reference city
@@ -69,6 +60,26 @@ function Controller(opts) {
   this.lastApply = null;
   this.tvState = null;
 }
+
+/** Looks up a name for the manual coordinates in the background and saves it. */
+Controller.prototype.labelLocation = function () {
+  var self = this;
+  var loc = this.config.location;
+  this.nameLocation(loc.latitude, loc.longitude, function (err, label) {
+    if (err) return self.log('Failed to name location: ' + err.message);
+    var cur = self.config.location;
+    // The coordinates changed while looking up.
+    if (!cur || cur.latitude !== loc.latitude || cur.longitude !== loc.longitude) return;
+    cur.label = label || '';
+    if (self.configAvailable && self.store) {
+      try {
+        self.store.save(self.config);
+      } catch (e) {
+        self.log('Failed to save location name: ' + e.message);
+      }
+    }
+  });
+};
 
 Controller.prototype.getOffset = function () {
   if (this.offset !== null) return this.offset;
@@ -157,12 +168,12 @@ Controller.prototype.updateConfig = function (patch) {
     next.location = {
       latitude: Number(next.location.latitude),
       longitude: Number(next.location.longitude),
-      label: next.location.label ? String(next.location.label) : null
+      label: typeof next.location.label === 'string' ? next.location.label : null
     };
   }
   var err = schedule.validateConfig(next);
   if (err) return err;
-  if (patch && patch.location) next.location.label = this.nameLocation(next.location.latitude, next.location.longitude);
+  if (patch && patch.location) next.location.label = null;
   if (this.store) {
     try {
       this.store.save(next);
@@ -172,6 +183,7 @@ Controller.prototype.updateConfig = function (patch) {
     }
   }
   this.config = next;
+  if (patch && patch.location) this.labelLocation();
   // Force re-applying the schedule with the new settings.
   this.lastDesired = null;
   this.tick();

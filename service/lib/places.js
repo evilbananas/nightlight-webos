@@ -44,14 +44,18 @@ function nearestIn(text, latitude, longitude) {
   return best ? best[0] + ', ' + best[1] : null;
 }
 
-function nearest(latitude, longitude, file) {
-  var text;
-  try {
-    text = zlib.gunzipSync(fs.readFileSync(file || PLACES_FILE)).toString('utf8');
-  } catch (e) {
-    return null;
-  }
-  return nearestIn(text, latitude, longitude);
+/**
+ * Calls `cb(err, label|null)`. Reading and unzipping the file happen off the main thread, so only
+ * the scan blocks the service.
+ */
+function nearest(latitude, longitude, cb, file) {
+  fs.readFile(file || PLACES_FILE, function (err, gz) {
+    if (err) return cb(err);
+    zlib.gunzip(gz, function (err, buf) {
+      if (err) return cb(err);
+      cb(null, nearestIn(buf.toString('utf8'), latitude, longitude));
+    });
+  });
 }
 
 module.exports = { nearest: nearest, nearestIn: nearestIn };

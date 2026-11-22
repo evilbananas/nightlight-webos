@@ -242,7 +242,7 @@ test('places: nearest town, a city over its own districts, across the antimeridi
 });
 
 test('controller names manual coordinates when they are saved, and ones saved before naming existed', () => {
-  const nameLocation = (lat, lon) => `${lat}/${lon}`;
+  const nameLocation = (lat, lon, cb) => cb(null, `${lat}/${lon}`);
   let saved = { locationSource: 'manual', location: { latitude: 48.86, longitude: 2.34, label: null } };
   const c = new Controller({
     nameLocation,
@@ -255,6 +255,30 @@ test('controller names manual coordinates when they are saved, and ones saved be
   assert.strictEqual(saved.location.label, '51.5/-0.12');
   assert.strictEqual(c.updateConfig({ mode: 'manual' }), null);
   assert.strictEqual(saved.location.label, '51.5/-0.12');
+});
+
+test('controller remembers when no place is nearby, and drops a name looked up for old coordinates', () => {
+  const pending = [];
+  let lookups = 0;
+  const nameLocation = (lat, lon, cb) => { lookups++; pending.push(cb); };
+  let saved = { locationSource: 'manual', location: { latitude: 0, longitude: -30, label: null } };
+  const store = { load: () => saved, save: (d) => { saved = JSON.parse(JSON.stringify(d)); } };
+  const luna = { call: (uri, params, cb) => cb(null, {}) };
+  const c = new Controller({ nameLocation, store, luna });
+  pending.shift()(null, null);
+  assert.strictEqual(saved.location.label, '');
+  assert.strictEqual(c.status().location.label, null);
+  new Controller({ nameLocation, store, luna });
+  assert.strictEqual(lookups, 1);
+  assert.strictEqual(c.updateConfig({ mode: 'manual' }), null);
+  assert.strictEqual(saved.location.label, '');
+
+  assert.strictEqual(c.updateConfig({ location: { latitude: 48.86, longitude: 2.34 } }), null);
+  assert.strictEqual(c.updateConfig({ location: { latitude: 51.5, longitude: -0.12 } }), null);
+  pending.shift()(null, 'Paris, FR');
+  assert.strictEqual(c.config.location.label, null);
+  pending.shift()(null, 'London, GB');
+  assert.strictEqual(saved.location.label, 'London, GB');
 });
 
 test('timezone location: reads zone.tab first, then zone1970.tab, skipping missing files', (t) => {
