@@ -1,7 +1,16 @@
 # Contributing
 
-This covers building, testing and releasing NightLight. For installing and using the app, see the
-[README](README.md).
+This covers what's in scope for NightLight and how to build, test and release it. For installing and using the app,
+see the [README](README.md).
+
+## Scope
+
+NightLight does one thing: it turns Eye Comfort Mode on and off on a schedule. Changes that make it work better at
+that are welcome. Features that change other picture settings, such as color temperature, backlight or picture mode,
+are out of scope, since they would make it a picture settings app.
+
+For a bug fix, go ahead and open a pull request. For anything else, please open an issue first so we can agree on it
+before you spend time on the code.
 
 ## Project layout
 

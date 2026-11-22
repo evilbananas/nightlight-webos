@@ -15,7 +15,9 @@ of the nearest town next to them. It looks this up on the TV in a list of places
 
 - A rooted LG webOS TV with [Homebrew Channel](https://github.com/webosbrew/webos-homebrew-channel) installed. Root
   lets the scheduler start by itself when the TV boots.
-- Tested on webOS 10.3.1.
+- Tested on webOS 10.3.1. Reports from other TVs and webOS versions are collected in
+  [#5](https://github.com/evilbananas/nightlight-webos/issues/5). If you've tried it on yours, please add a comment
+  there.
 
 ## Installing
 
