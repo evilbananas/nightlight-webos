@@ -7,6 +7,9 @@
   var ELEVATE = '/media/developer/apps/usr/palm/services/org.webosbrew.hbchannel.service/elevate-service';
   var POLL_MS = 5000;
   var SAVE_DELAY_MS = 600;
+  // Shown after the version, e.g. 'beta' gives "v0.3.0-beta". webOS only allows x.y.z as the package version.
+  // Set to '' for a release.
+  var PRERELEASE = 'beta';
 
   var status = null;
   var draft = null; // config as shown in the UI, including unsaved edits
@@ -190,7 +193,7 @@
       $('locationName').textContent = ready && loc && loc.error ? 'Not set' : '—';
       $('locationDetail').textContent = ready && loc && loc.error ? loc.error : '';
     }
-    $('version').textContent = 'v' + status.version;
+    $('version').textContent = 'v' + status.version + (PRERELEASE ? '-' + PRERELEASE : '');
 
     var problems = [];
     var level = 'ok';
