@@ -15,7 +15,7 @@ var DEFAULT_CONFIG = {
   manualEnd: '07:00',
   // 'tv' (coordinates of the TV's timezone) | 'manual' (shown as Search in the app)
   locationSource: 'tv',
-  // Place picked by search, or coordinates entered in older versions: { latitude, longitude, label }.
+  // Place picked by search, or coordinates entered in older versions: { latitude, longitude, label, region }.
   // Kept when switching back to 'tv' so switching to 'manual' again restores it.
   location: null,
   autostart: true

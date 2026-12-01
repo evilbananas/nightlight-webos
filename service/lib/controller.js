@@ -33,7 +33,7 @@ function pickKnown(src) {
  *  - luna.call(uri, params, cb(err, payload))
  *  - store.load() -> object|null, store.save(object)
  *  - resolveTimezone(tzId) -> {latitude, longitude, label} | null
- *  - nameLocation(latitude, longitude, cb(err, label|null)), async
+ *  - nameLocation(latitude, longitude, knownName|null, cb(err, { label, region }|null)), async; see places.describe
  *
  * The schedule is edge-triggered: the TV setting is only written when the desired
  * state changes (or on startup / config change), so a manual change made in the
@@ -43,15 +43,15 @@ function Controller(opts) {
   this.luna = opts.luna;
   this.store = opts.store;
   this.resolveTimezone = opts.resolveTimezone;
-  this.nameLocation = opts.nameLocation || function (lat, lon, cb) { cb(null, null); };
+  this.nameLocation = opts.nameLocation || function (lat, lon, name, cb) { cb(null, null); };
   this.now = opts.now || Date.now;
   this.log = opts.log || function () {};
   // Without the saved config we'd schedule with defaults, so stay idle until restarted with access.
   this.configAvailable = !(this.store && this.store.available && !this.store.available());
   this.config = assign(clone(schedule.DEFAULT_CONFIG), pickKnown(this.store && this.store.load()));
-  // Coordinates saved before places were named have a null label. '' means none was found nearby.
-  var loc = this.config.location;
-  if (loc && typeof loc.label !== 'string') this.labelLocation();
+  // Coordinates saved before places were named have a null label, and places saved before regions
+  // were stored have no region. '' means none was found.
+  if (needsNaming(this.config.location)) this.labelLocation();
   this.offset = null; // UTC offset in minutes reported by the TV; null = use process timezone
   this.timezone = null;
   this.tzLocation = null; // coordinates of the TV's timezone reference city
@@ -61,17 +61,39 @@ function Controller(opts) {
   this.tvState = null;
 }
 
-/** Looks up a name for coordinates saved without one, in the background, and saves it. */
+function needsNaming(loc) {
+  return !!loc && (typeof loc.label !== 'string' || typeof loc.region !== 'string');
+}
+
+/** "Portland, US" -> "Portland"; the country code follows the last comma. */
+function labelName(label) {
+  var i = label.lastIndexOf(',');
+  return i < 0 ? label : label.slice(0, i);
+}
+
+/**
+ * Looks up, in the background, a name for coordinates saved without one, or the region of a named
+ * place saved without one, and saves it.
+ */
 Controller.prototype.labelLocation = function () {
   var self = this;
   var loc = this.config.location;
-  this.nameLocation(loc.latitude, loc.longitude, function (err, label) {
+  var known = typeof loc.label === 'string' && loc.label ? labelName(loc.label) : null;
+  this.nameLocation(loc.latitude, loc.longitude, known, function (err, info) {
     if (err) return self.log('Failed to name location: ' + err.message);
     var cur = self.config.location;
-    // The coordinates changed while looking up, or a place picked from search named them.
+    // The coordinates changed while looking up.
     if (!cur || cur.latitude !== loc.latitude || cur.longitude !== loc.longitude) return;
-    if (typeof cur.label === 'string') return;
-    cur.label = label || '';
+    var region = info && typeof info.region === 'string' ? info.region : '';
+    if (typeof cur.label !== 'string') {
+      cur.label = (info && info.label) || '';
+      cur.region = region;
+    } else if (typeof cur.region !== 'string' && known !== null && labelName(cur.label) === known) {
+      cur.region = region;
+    } else {
+      // A place picked from search named the coordinates while looking up.
+      return;
+    }
     if (self.configAvailable && self.store) {
       try {
         self.store.save(self.config);
@@ -95,9 +117,20 @@ Controller.prototype.setClock = function (offsetMin, timezone) {
     this.timezone = timezone;
     this.tzLocation = this.resolveTimezone ? this.resolveTimezone(timezone) : null;
     if (!this.tzLocation) this.log('No coordinates found for timezone ' + timezone);
+    else this.nameTimezoneRegion(this.tzLocation);
     changed = true;
   }
   if (changed) this.tick();
+};
+
+/** Finds the region of the timezone's reference city in the background. */
+Controller.prototype.nameTimezoneRegion = function (tz) {
+  var self = this;
+  if (!tz.label) return;
+  this.nameLocation(tz.latitude, tz.longitude, labelName(tz.label), function (err, info) {
+    if (err) return self.log('Failed to find the timezone city\'s region: ' + err.message);
+    if (self.tzLocation === tz) tz.region = info && typeof info.region === 'string' ? info.region : '';
+  });
 };
 
 /** Coordinates used for sunrise/sunset, or null. */
@@ -170,14 +203,18 @@ Controller.prototype.updateConfig = function (patch) {
     next.location = {
       latitude: Number(next.location.latitude),
       longitude: Number(next.location.longitude),
-      label: typeof next.location.label === 'string' ? next.location.label : null
+      label: typeof next.location.label === 'string' ? next.location.label : null,
+      region: typeof next.location.region === 'string' ? next.location.region : null
     };
   }
   var err = schedule.validateConfig(next);
   if (err) return err;
-  // A place picked from search arrives with its name. Bare coordinates get named in the background.
+  // A place picked from search arrives with its name and region. Bare coordinates get named in the background.
   var newLocation = !!(patch && patch.location);
-  if (newLocation && !(typeof patch.location.label === 'string' && patch.location.label)) next.location.label = null;
+  if (newLocation && !(typeof patch.location.label === 'string' && patch.location.label)) {
+    next.location.label = null;
+    next.location.region = null;
+  }
   if (this.store) {
     try {
       this.store.save(next);
@@ -187,7 +224,7 @@ Controller.prototype.updateConfig = function (patch) {
     }
   }
   this.config = next;
-  if (newLocation && next.location.label === null) this.labelLocation();
+  if (newLocation && needsNaming(next.location)) this.labelLocation();
   // Force re-applying the schedule with the new settings.
   this.lastDesired = null;
   this.tick();
@@ -238,6 +275,7 @@ Controller.prototype.status = function () {
       latitude: loc ? loc.latitude : null,
       longitude: loc ? loc.longitude : null,
       label: loc ? loc.label || null : null,
+      region: loc ? loc.region || null : null,
       timezoneLocation: this.tzLocation ? clone(this.tzLocation) : null,
       // Sun times at the current place whatever the mode, for the search screen's preview.
       today: loc ? this.preview(loc) : null,

@@ -19,7 +19,7 @@ window.MockLuna = (function () {
     },
     location: null
   };
-  var TZ_LOC = { latitude: 55.6667, longitude: 12.5833, label: 'Copenhagen, DK' };
+  var TZ_LOC = { latitude: 55.6667, longitude: 12.5833, label: 'Copenhagen, DK', region: 'Capital Region' };
   var PLACES = [
     ['Portland', 'US', 45.523, -122.676, 652503, 'Oregon'], ['Portland', 'US', 43.661, -70.255, 66881, 'Maine'],
     ['Portlaoise', 'IE', 53.034, -7.299, 23494], ['Portland', 'AU', -38.343, 141.604, 10900],
@@ -47,7 +47,7 @@ window.MockLuna = (function () {
     var loc = c.locationSource === 'manual' ? c.location : TZ_LOC;
     state.location = {
       source: c.locationSource, latitude: loc.latitude, longitude: loc.longitude,
-      label: loc.label, timezoneLocation: TZ_LOC, error: null,
+      label: loc.label, region: loc.region || null, timezoneLocation: TZ_LOC, error: null,
       today: { onAt: '16:09', offAt: '07:41', sunset: '16:09', sunrise: '07:41', polar: null }
     };
     return JSON.parse(JSON.stringify(state));

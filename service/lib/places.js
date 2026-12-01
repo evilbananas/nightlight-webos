@@ -11,8 +11,11 @@ var KM_PER_DEG = 111.2;
 // over the districts GeoNames lists inside it (~7 km for Paris, ~0.25 km for a village of 2,500).
 var KM_PER_SQRT_POP = 0.005;
 
-/** `text` has lines of "name\tCC\tlat\tlon\tpopulation\tregion" (region may be empty or missing). */
-function nearestIn(text, latitude, longitude) {
+/**
+ * The columns of the nearest town to the coordinates, or null. `text` has lines of
+ * "name\tCC\tlat\tlon\tpopulation\tregion" (region may be empty or missing).
+ */
+function nearestRow(text, latitude, longitude) {
   var cosLat = Math.cos(latitude * Math.PI / 180);
   var maxDLat = MAX_KM / KM_PER_DEG;
   var best = null;
@@ -41,17 +44,52 @@ function nearestIn(text, latitude, longitude) {
       best = c;
     }
   }
-  return best ? best[0] + ', ' + best[1] : null;
+  return best;
+}
+
+/** "Name, CC" of the nearest town, or null. */
+function nearestIn(text, latitude, longitude) {
+  var c = nearestRow(text, latitude, longitude);
+  return c ? c[0] + ', ' + c[1] : null;
+}
+
+// A place with the same name further away than this is another place.
+var SAME_PLACE_DEG = 0.5;
+
+/** Region of the place called `name` closest to the coordinates ('' if it has none), or null if there's none nearby. */
+function regionIn(text, latitude, longitude, name) {
+  var best = null;
+  var bestDist = SAME_PLACE_DEG;
+  var prefix = name + '\t';
+  for (var start = 0, end; start < text.length; start = end + 1) {
+    end = text.indexOf('\n', start);
+    if (end === -1) end = text.length;
+    if (!text.startsWith(prefix, start)) continue;
+    var c = text.substring(start, end).split('\t');
+    var d = Math.abs(+c[2] - latitude) + Math.abs(+c[3] - longitude);
+    if (d < bestDist) {
+      bestDist = d;
+      best = c;
+    }
+  }
+  return best ? best[5] || '' : null;
 }
 
 /**
- * Calls `cb(err, label|null)`. Reading and unzipping the file happen off the main thread, so only
- * the scan blocks the service.
+ * Names coordinates for display. With `name` (a place already named, e.g. picked before regions
+ * were stored), finds only its region. Calls `cb(err, { label, region })`: label is "Name, CC" of
+ * the nearest town ('' if none, null when `name` was given), region is '' when unknown. Reading
+ * and unzipping the file happen off the main thread, so only the scan blocks the service.
  */
-function nearest(latitude, longitude, cb, file) {
+function describe(latitude, longitude, name, cb, file) {
   readText(file, function (err, text) {
     if (err) return cb(err);
-    cb(null, nearestIn(text, latitude, longitude));
+    if (name) {
+      cb(null, { label: null, region: regionIn(text, latitude, longitude, name) || '' });
+      return;
+    }
+    var c = nearestRow(text, latitude, longitude);
+    cb(null, { label: c ? c[0] + ', ' + c[1] : '', region: c ? c[5] || '' : '' });
   });
 }
 
@@ -179,4 +217,4 @@ function search(query, limit, cb, file) {
   });
 }
 
-module.exports = { nearest: nearest, nearestIn: nearestIn, search: search, searchIn: searchIn, buildIndex: buildIndex };
+module.exports = { describe: describe, nearestIn: nearestIn, regionIn: regionIn, search: search, searchIn: searchIn, buildIndex: buildIndex };
