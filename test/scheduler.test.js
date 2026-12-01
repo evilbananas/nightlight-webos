@@ -284,6 +284,9 @@ test('controller previews a place\'s sun times with the offsets, even in custom 
   assert.strictEqual(mins(p.onAt) - mins(p.sunset), 30);
   assert.strictEqual(mins(p.offAt) - mins(p.sunrise), -15);
   assert.strictEqual(c.config.mode, 'manual');
+  assert.strictEqual(c.status().location.today, null);
+  assert.strictEqual(c.updateConfig({ locationSource: 'manual', location: LONDON }), null);
+  assert.deepStrictEqual(c.status().location.today, p);
 });
 
 const PLACES ='Portland\tUS\t45.523\t-122.676\t652503\nPortland\tUS\t43.661\t-70.255\t66881\n' +
