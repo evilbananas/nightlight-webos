@@ -11,7 +11,7 @@ var KM_PER_DEG = 111.2;
 // over the districts GeoNames lists inside it (~7 km for Paris, ~0.25 km for a village of 2,500).
 var KM_PER_SQRT_POP = 0.005;
 
-/** `text` has lines of "name\tCC\tlat\tlon\tpopulation". */
+/** `text` has lines of "name\tCC\tlat\tlon\tpopulation\tregion" (region may be empty or missing). */
 function nearestIn(text, latitude, longitude) {
   var cosLat = Math.cos(latitude * Math.PI / 180);
   var maxDLat = MAX_KM / KM_PER_DEG;
@@ -70,7 +70,7 @@ var EXTRA_FOLDS = { 'ł': 'l', 'ø': 'o', 'æ': 'ae', 'ß': 'ss', 'đ': 'd', 'œ
 
 /** Lower case without accents, so "zurich" finds "Zürich" and "lodz" finds "Łódź". Same as fold() in app/js/app.js. */
 function fold(s) {
-  return String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+  return String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
     .replace(/[łøæßđœþı]/g, function (c) { return EXTRA_FOLDS[c]; });
 }
 
@@ -121,7 +121,7 @@ function parseQuery(query) {
 /**
  * Finds places whose name starts with the query, then places with a later word that does,
  * biggest first within each group. "Name, CC" also filters by country code.
- * Returns up to `limit` of { name, country, latitude, longitude, population, label }.
+ * Returns up to `limit` of { name, region, country, latitude, longitude, population, label }.
  */
 function searchIn(index, query, limit) {
   var p = parseQuery(query);
@@ -146,6 +146,7 @@ function searchIn(index, query, limit) {
   return hits.slice(0, limit || 8).map(function (h) {
     return {
       name: h.c[0],
+      region: h.c[5] || '',
       country: h.c[1],
       latitude: +h.c[2],
       longitude: +h.c[3],
