@@ -62,6 +62,32 @@
     marquee(el, text);
   }
 
+  /**
+   * Shows `text` in a .marquee element, scrolling it if it doesn't fit. Unchanged text keeps
+   * scrolling undisturbed. A hidden element can't be measured, so it's measured again by
+   * remeasureScrollText() once it shows.
+   */
+  function setScrollText(el, text) {
+    if (el.getAttribute('data-text') === text && el.getAttribute('data-measured') === '1') return;
+    el.setAttribute('data-text', text);
+    if (el.offsetParent === null) {
+      clearTimeout(el.scrollTimer);
+      el.classList.remove('scrolling');
+      el.textContent = text;
+      el.setAttribute('data-measured', '0');
+      return;
+    }
+    el.setAttribute('data-measured', '1');
+    marquee(el, text);
+  }
+
+  /** Measures scrolling text that was set while hidden and shows now. */
+  function remeasureScrollText() {
+    qsa('.marquee[data-measured="0"]').forEach(function (el) {
+      if (el.offsetParent !== null) setScrollText(el, el.getAttribute('data-text'));
+    });
+  }
+
   /** Shows `text` in a .marquee element, which must be visible. Returns the scroll time in ms, or 0 if it fits. */
   function marquee(el, text) {
     clearTimeout(el.scrollTimer);
@@ -202,11 +228,11 @@
     var loc = status.location;
     if (ready && hasCoords(loc)) {
       var lines = placeLines(loc);
-      $('locationName').textContent = lines.top;
-      $('locationDetail').textContent = (lines.bottom ? lines.bottom + ' · ' : '') + (loc.source === 'tv' ? 'TV timezone' : 'Chosen place');
+      setScrollText($('locationName'), lines.top);
+      setScrollText($('locationDetail'), (lines.bottom ? lines.bottom + ' · ' : '') + (loc.source === 'tv' ? 'TV timezone' : 'Chosen place'));
     } else {
-      $('locationName').textContent = ready && loc && loc.error ? 'Not set' : '—';
-      $('locationDetail').textContent = ready && loc && loc.error ? loc.error : '';
+      setScrollText($('locationName'), ready && loc && loc.error ? 'Not set' : '—');
+      setScrollText($('locationDetail'), ready && loc && loc.error ? loc.error : '');
     }
     $('version').textContent = 'v' + status.version + (PRERELEASE ? '-' + PRERELEASE : '');
 
@@ -272,16 +298,18 @@
 
     var tzLoc = status && status.location ? status.location.timezoneLocation : null;
     var tzLines = tzLoc ? placeLines(tzLoc) : null;
-    $('tzLocationName').textContent = tzLines
+    setScrollText($('tzLocationName'), tzLines
       ? tzLines.top
-      : status && status.clock.timezone ? 'Unknown for ' + status.clock.timezone : '—';
-    $('tzLocationDetail').textContent = tzLines ? tzLines.bottom : '';
+      : status && status.clock.timezone ? 'Unknown for ' + status.clock.timezone : '—');
+    setScrollText($('tzLocationDetail'), tzLines ? tzLines.bottom : '');
 
     var place = draft.location;
     var placeText = place ? placeLines(place) : null;
-    $('placeName').textContent = placeText ? placeText.top : 'Search for a town or city';
+    setScrollText($('placeName'), placeText ? placeText.top : 'Search for a town or city');
     $('placeName').classList.toggle('empty', !place);
-    $('placeDetail').textContent = placeText ? placeText.bottom : 'Using the TV timezone until you pick a place';
+    setScrollText($('placeDetail'), placeText ? placeText.bottom : 'Using the TV timezone until you pick a place');
+    // The source switch above may have just shown the Place or timezone row.
+    remeasureScrollText();
 
     Nav.ensureFocus();
   }
@@ -486,6 +514,7 @@
     $('search').classList.toggle('hidden', !show);
     document.querySelector('.main-hints').classList.toggle('hidden', show);
     document.querySelector('.search-hints').classList.toggle('hidden', !show);
+    remeasureScrollText();
   }
 
   function openSearch() {
@@ -593,7 +622,7 @@
         name.textContent = r.name;
       }
       var country = document.createElement('span');
-      country.className = 'country';
+      country.className = 'country marquee';
       country.textContent = placeArea(r);
       var meta = document.createElement('span');
       meta.className = 'meta';
@@ -621,16 +650,16 @@
     var today;
     if (r) {
       $('previewCaption').textContent = 'Highlighted';
-      $('previewName').textContent = r.name + ', ' + placeArea(r);
-      $('previewDetail').textContent = coordsText(r) + (r.population ? ' · ' + people(r.population) : '');
+      setScrollText($('previewName'), r.name + ', ' + placeArea(r));
+      setScrollText($('previewDetail'), coordsText(r) + (r.population ? ' · ' + people(r.population) : ''));
       today = r.today;
     } else {
       var loc = status && status.location;
       $('previewCaption').textContent = 'Current place';
-      $('previewName').textContent = currentPlace ? currentPlace.name + ', ' + placeArea(currentPlace)
-        : hasCoords(loc) ? placeLines(loc).top : 'Not set';
-      $('previewDetail').textContent = hasCoords(loc)
-        ? coordsText(loc) + (currentPlace && currentPlace.population ? ' · ' + people(currentPlace.population) : '') : '';
+      setScrollText($('previewName'), currentPlace ? currentPlace.name + ', ' + placeArea(currentPlace)
+        : hasCoords(loc) ? placeLines(loc).top : 'Not set');
+      setScrollText($('previewDetail'), hasCoords(loc)
+        ? coordsText(loc) + (currentPlace && currentPlace.population ? ' · ' + people(currentPlace.population) : '') : '');
       today = loc && loc.today;
     }
     today = today || {};
@@ -645,8 +674,21 @@
     $('previewOff').textContent = off ? displayTime(off) : '—';
   }
 
+  // Only the highlighted result's region and country scroll, so the list isn't all moving at once.
+  var scrollingResult = null;
+
   function onNavFocus(el) {
+    if (scrollingResult) {
+      clearTimeout(scrollingResult.scrollTimer);
+      scrollingResult.classList.remove('scrolling');
+      scrollingResult.textContent = scrollingResult.getAttribute('data-text');
+      scrollingResult = null;
+    }
     if (!searchOpen || !el.classList.contains('result')) return;
+    var area = el.querySelector('.country');
+    area.setAttribute('data-text', area.textContent);
+    marquee(area, area.textContent);
+    scrollingResult = area;
     showPreview(results[+el.getAttribute('data-index')] || null);
   }
 

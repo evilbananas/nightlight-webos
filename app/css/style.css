@@ -95,7 +95,6 @@ main {
 .big-value { font-size: 1.6rem; font-weight: 600; margin-top: 0.3rem; }
 .detail { font-size: 1rem; color: #a99fbd; margin-top: 0.2rem; }
 
-.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Status text and toasts that scroll when too long; see marquee() in app.js. */
 .marquee { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -52,8 +52,8 @@
 
         <div class="section">
           <div class="caption">Location</div>
-          <div id="locationName" class="big-value ellipsis">—</div>
-          <div id="locationDetail" class="detail"></div>
+          <div id="locationName" class="big-value marquee">—</div>
+          <div id="locationDetail" class="detail marquee"></div>
         </div>
 
         <div class="spacer"></div>
@@ -113,8 +113,8 @@
         <div class="nav-row setting loc-tv">
           <span class="label">From timezone</span>
           <div class="value-stack fit-column">
-            <div id="tzLocationName" class="value-text">—</div>
-            <div id="tzLocationDetail" class="detail"></div>
+            <div id="tzLocationName" class="value-text marquee">—</div>
+            <div id="tzLocationDetail" class="detail marquee"></div>
           </div>
         </div>
         <div class="nav-row setting loc-manual">
@@ -122,9 +122,9 @@
           <!-- Looks like a text box but opens the search screen; typing happens there. -->
           <button class="focusable place-box fit-column" id="placeBox" data-action="open-search">
             <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
-            <span id="placeName" class="place-name"></span>
+            <span id="placeName" class="place-name marquee"></span>
           </button>
-          <div id="placeDetail" class="detail place-detail fit-column"></div>
+          <div id="placeDetail" class="detail place-detail fit-column marquee"></div>
         </div>
 
         <h2>System</h2>
@@ -150,8 +150,8 @@
         </div>
         <div class="card search-preview">
           <div id="previewCaption" class="caption">Current place</div>
-          <div id="previewName" class="preview-name">—</div>
-          <div id="previewDetail" class="detail"></div>
+          <div id="previewName" class="preview-name marquee">—</div>
+          <div id="previewDetail" class="detail marquee"></div>
           <div class="preview-times">
             <div>
               <div id="previewOnCaption" class="caption">Tonight on</div>
