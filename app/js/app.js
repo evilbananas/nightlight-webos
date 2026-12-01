@@ -419,9 +419,38 @@
     }
   }
 
-  // Same folding as the service, so the matched part of a name can be bolded.
+  // Folding, separators and query parsing match service/lib/places.js, so the app bolds the part
+  // of a name the service matched.
+  var EXTRA_FOLDS = { 'ł': 'l', 'ø': 'o', 'æ': 'ae', 'ß': 'ss', 'đ': 'd', 'œ': 'oe', 'þ': 'th', 'ı': 'i' };
+
   function fold(s) {
-    return String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    return String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+      .replace(/[łøæßđœþı]/g, function (c) { return EXTRA_FOLDS[c]; });
+  }
+
+  var WORD_SEPARATOR = /[\s\-'’.,()\/]/;
+
+  /** The texts the service tries to match: the whole query, then the name before ", CC". */
+  function queryNames(query) {
+    var text = fold(query).trim();
+    var m = /^(.*),\s*([a-z]{0,2})$/.exec(text);
+    return m && m[1].trim() ? [text, m[1].trim()] : [text];
+  }
+
+  /** Where `q` starts the folded name `key` or a later word in it, or -1. */
+  function matchAt(key, q) {
+    if (!q) return -1;
+    if (key.lastIndexOf(q, 0) === 0) return 0;
+    for (var i = key.indexOf(q, 1); i !== -1; i = key.indexOf(q, i + 1)) {
+      if (WORD_SEPARATOR.test(key.charAt(i - 1))) return i;
+    }
+    return -1;
+  }
+
+  /** "Washington, D.C., US" -> "Washington, D.C." */
+  function labelName(label) {
+    var i = label.lastIndexOf(',');
+    return i < 0 ? label : label.slice(0, i);
   }
 
   function people(n) {
@@ -459,10 +488,10 @@
   function lookUpCurrentPopulation() {
     var loc = status && status.location;
     var label = hasCoords(loc) && loc.label ? loc.label : '';
-    var seq = searchSeq;
-    Luna.call(SERVICE + 'searchPlaces', { query: label, limit: 20 }, function (res) {
-      if (!res.returnValue || !searchOpen || seq !== searchSeq) return;
-      var name = label.split(',')[0];
+    // A bigger limit than a normal search, for small towns that share a name with bigger ones.
+    Luna.call(SERVICE + 'searchPlaces', { query: label, limit: 50 }, function (res) {
+      if (!res.returnValue || !searchOpen) return;
+      var name = labelName(label);
       var best = null;
       var bestDist = 0.5; // degrees; further away it's another place with the same name
       res.results.forEach(function (r) {
@@ -474,6 +503,7 @@
       });
       if (!best) return;
       currentPopulation = best.population;
+      // While results are listed, the preview shows them; the population appears once the box is cleared.
       if (!results.length) showPreview(null);
     });
   }
@@ -492,6 +522,7 @@
     var query = $('searchInput').value;
     var seq = ++searchSeq;
     if (!query.trim()) {
+      focusFirstResult = false;
       searchQuery = '';
       results = [];
       renderResults(null);
@@ -511,8 +542,11 @@
 
   function renderResults(error) {
     var list = $('searchResults');
+    // A newer search can arrive while a result is highlighted; the highlight stays on the same row.
+    var focusedRow = document.querySelector('.result.focused');
+    var focusedIndex = focusedRow ? +focusedRow.getAttribute('data-index') : -1;
     list.textContent = '';
-    var q = fold(searchQuery.split(',')[0].trim());
+    var names = queryNames(searchQuery);
     results.forEach(function (r, i) {
       var row = document.createElement('div');
       row.className = 'nav-row';
@@ -522,14 +556,18 @@
       b.setAttribute('data-index', i);
       var name = document.createElement('span');
       var key = fold(r.name);
-      var at = key.lastIndexOf(q, 0) === 0 ? 0 : key.search(new RegExp('[^a-z0-9]' + q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
-      if (at > 0) at++;
-      if (q && at >= 0) {
+      var at = -1;
+      var len = 0;
+      for (var n = 0; n < names.length && at < 0; n++) {
+        at = matchAt(key, names[n]);
+        len = names[n].length;
+      }
+      if (at >= 0) {
         name.appendChild(document.createTextNode(r.name.slice(0, at)));
         var bold = document.createElement('b');
-        bold.textContent = r.name.slice(at, at + q.length);
+        bold.textContent = r.name.slice(at, at + len);
         name.appendChild(bold);
-        name.appendChild(document.createTextNode(r.name.slice(at + q.length)));
+        name.appendChild(document.createTextNode(r.name.slice(at + len)));
       } else {
         name.textContent = r.name;
       }
@@ -547,7 +585,14 @@
     });
     $('searchMessage').textContent = error
       || (searchQuery && !results.length ? 'No places match “' + searchQuery + '”' : '');
-    showPreview(results[0] || null);
+    if (focusedIndex < 0) {
+      showPreview(results[0] || null);
+    } else if (results.length) {
+      Nav.focus(list.children[Math.min(focusedIndex, results.length - 1)].firstChild);
+    } else {
+      Nav.focus($('searchInput'));
+      showPreview(null);
+    }
   }
 
   /** Shows the highlighted place, or the current location when `r` is null. */
@@ -603,7 +648,8 @@
   // nav.js closes the keyboard on Enter; this then moves on to the first result.
   $('searchInput').addEventListener('keydown', function (e) {
     if (e.keyCode !== 13) return;
-    if ($('searchInput').value !== searchQuery) {
+    var value = $('searchInput').value;
+    if (value.trim() && value !== searchQuery) {
       focusFirstResult = true;
       runSearch();
     } else if (results.length) {
