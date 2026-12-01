@@ -20,6 +20,25 @@ window.MockLuna = (function () {
     location: null
   };
   var TZ_LOC = { latitude: 55.6667, longitude: 12.5833, label: 'Copenhagen, DK' };
+  var PLACES = [
+    ['Portland', 'US', 45.523, -122.676, 652503], ['Portland', 'US', 43.661, -70.255, 66881],
+    ['Portlaoise', 'IE', 53.034, -7.299, 23494], ['Portland', 'AU', -38.343, 141.604, 10900],
+    ['Paris', 'FR', 48.853, 2.349, 2138551], ['Saint-Jean-sur-Richelieu', 'CA', 45.307, -73.263, 98036],
+    ['Zürich', 'CH', 47.367, 8.55, 415367], ['Copenhagen', 'DK', 55.676, 12.566, 1153615]
+  ];
+
+  function searchPlaces(query) {
+    var q = String(query || '').split(',')[0].trim().normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    if (!q) return [];
+    return PLACES.filter(function (p) {
+      return p[0].normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().indexOf(q) === 0;
+    }).map(function (p) {
+      return {
+        name: p[0], country: p[1], latitude: p[2], longitude: p[3], population: p[4], label: p[0] + ', ' + p[1],
+        today: { onAt: '16:38', offAt: '07:41', sunset: '16:38', sunrise: '07:41', polar: null }
+      };
+    });
+  }
 
   function copy() {
     var c = state.config;
@@ -36,7 +55,9 @@ window.MockLuna = (function () {
   function call(uri, params, cb) {
     var method = uri.split('/').pop();
     setTimeout(function () {
-      if (method === 'getPreferences') {
+      if (method === 'searchPlaces') {
+        return cb({ returnValue: true, query: params.query || '', results: searchPlaces(params.query) });
+      } else if (method === 'getPreferences') {
         return cb({ returnValue: true, timeFormat: 'HH24' });
       } else if (method === 'setConfig') {
         for (var k in params.config) state.config[k] = params.config[k];

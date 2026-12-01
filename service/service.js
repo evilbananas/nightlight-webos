@@ -107,6 +107,7 @@ service.register('searchPlaces', function (message) {
   var limit = Math.min(Math.max(Number(p.limit) || 8, 1), 20);
   places.search(p.query, limit, function (err, results) {
     if (err) return fail(message, 'Could not read the places list: ' + err.message);
+    results.forEach(function (r) { r.today = controller.preview(r); });
     message.respond({ returnValue: true, query: p.query || '', results: results });
   });
 });

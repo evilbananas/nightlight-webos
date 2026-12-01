@@ -275,7 +275,18 @@ test('controller keeps the name of a place picked from search instead of looking
   assert.strictEqual(lookups, 0);
 });
 
-const PLACES = 'Portland\tUS\t45.523\t-122.676\t652503\nPortland\tUS\t43.661\t-70.255\t66881\n' +
+test('controller previews a place\'s sun times with the offsets, even in custom times mode', () => {
+  const { c } = makeController('2024-06-21T12:00:00Z', { mode: 'manual', sunsetOffset: 30, sunriseOffset: -15 });
+  const p = c.preview(LONDON);
+  const mins = (s) => +s.slice(0, 2) * 60 + +s.slice(3);
+  assert.ok(Math.abs(mins(p.sunset) - mins('20:21')) <= 2, p.sunset);
+  assert.ok(Math.abs(mins(p.sunrise) - mins('03:43')) <= 2, p.sunrise);
+  assert.strictEqual(mins(p.onAt) - mins(p.sunset), 30);
+  assert.strictEqual(mins(p.offAt) - mins(p.sunrise), -15);
+  assert.strictEqual(c.config.mode, 'manual');
+});
+
+const PLACES ='Portland\tUS\t45.523\t-122.676\t652503\nPortland\tUS\t43.661\t-70.255\t66881\n' +
   'Portlaoise\tIE\t53.034\t-7.299\t22050\nSaint-Jean-sur-Richelieu\tCA\t45.307\t-73.263\t95114\n' +
   'Zürich\tCH\t47.367\t8.550\t341730\nJeannette\tUS\t40.328\t-79.615\t9654\nPortland\tAU\t-38.343\t141.604\t10900\n';
 

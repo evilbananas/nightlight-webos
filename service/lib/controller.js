@@ -107,9 +107,9 @@ Controller.prototype.effectiveLocation = function () {
 
 Controller.prototype.locationError = function () {
   if (this.effectiveLocation()) return null;
-  if (this.config.locationSource === 'manual') return 'No manual coordinates set.';
+  if (this.config.locationSource === 'manual') return 'No place chosen.';
   if (!this.timezone) return 'Waiting for the TV timezone…';
-  return 'Unknown location for TV timezone "' + this.timezone + '". Enter coordinates manually.';
+  return 'Unknown location for TV timezone "' + this.timezone + '". Search for your place instead.';
 };
 
 Controller.prototype.tick = function () {
@@ -191,6 +191,16 @@ Controller.prototype.updateConfig = function (patch) {
   this.lastDesired = null;
   this.tick();
   return null;
+};
+
+/**
+ * Today's sun times at `loc` on the TV's clock, with the configured offsets applied to onAt/offAt,
+ * whatever the current mode. Used to preview a place before picking it.
+ */
+Controller.prototype.preview = function (loc) {
+  var config = assign(clone(this.config), { mode: 'sun', locationSource: 'tv' });
+  var ev = schedule.evaluate(config, loc, this.now(), this.getOffset());
+  return ev.ok ? ev.today : null;
 };
 
 Controller.prototype.start = function () {

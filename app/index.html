@@ -107,7 +107,7 @@
         <div class="nav-row setting">
           <span class="label">Source</span>
           <div class="focusable seg" data-key="locationSource">
-            <span data-value="tv">TV timezone</span><span data-value="manual">Manual</span>
+            <span data-value="tv">TV timezone</span><span data-value="manual">Search</span>
           </div>
         </div>
         <div class="nav-row setting loc-tv">
@@ -117,13 +117,14 @@
             <div id="tzLocationDetail" class="detail"></div>
           </div>
         </div>
-        <div class="nav-row setting coords loc-manual">
-          <span class="label">Coordinates</span>
-          <div style="display: flex">
-            <input class="focusable input" id="lat" type="text" placeholder="Latitude" maxlength="12">
-            <input class="focusable input" id="lon" type="text" placeholder="Longitude" maxlength="12">
-            <button class="focusable btn" data-action="save-coords">Use</button>
-          </div>
+        <div class="nav-row setting loc-manual">
+          <span class="label">Place</span>
+          <!-- Looks like a text box but opens the search screen; typing happens there. -->
+          <button class="focusable place-box fit-column" id="placeBox" data-action="open-search">
+            <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+            <span id="placeName" class="place-name"></span>
+          </button>
+          <div id="placeDetail" class="detail place-detail fit-column"></div>
         </div>
 
         <h2>System</h2>
@@ -136,14 +137,50 @@
       </section>
     </main>
 
+    <section id="search" class="search hidden">
+      <div class="search-title">
+        <h2 class="search-heading">Find your location</h2>
+        <span class="sub">Sunset and sunrise are worked out for the place you pick</span>
+      </div>
+      <div class="search-body">
+        <div class="search-list">
+          <div class="nav-row search-field">
+            <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+            <input class="focusable input" id="searchInput" type="text" placeholder="Town or city, e.g. Portland or Portland, US" maxlength="60" autocomplete="off" spellcheck="false" aria-label="Place name">
+          </div>
+          <div id="searchResults"></div>
+          <p id="searchMessage" class="search-message"></p>
+        </div>
+        <div class="card search-preview">
+          <div id="previewCaption" class="caption">Current place</div>
+          <div id="previewName" class="preview-name">—</div>
+          <div id="previewDetail" class="detail"></div>
+          <div class="preview-times">
+            <div>
+              <div id="previewOnCaption" class="caption">Tonight on</div>
+              <div id="previewOn" class="big-value">—</div>
+            </div>
+            <div>
+              <div id="previewOffCaption" class="caption">Tomorrow off</div>
+              <div id="previewOff" class="big-value">—</div>
+            </div>
+          </div>
+          <p id="previewNote" class="detail preview-note"></p>
+        </div>
+      </div>
+    </section>
+
     <footer>
       <div id="statusBar" class="status-bar">
         <span id="statusDot" class="dot"></span>
         <span id="statusText" class="status-text marquee">Connecting to service…</span>
         <span id="toast" class="toast marquee"></span>
       </div>
-      <div class="hints">
+      <div class="hints main-hints">
         <span><b>▲▼</b> Navigate</span><span><b>◀▶</b> Change</span><span><b>OK</b> Select</span><span><b>BACK</b> Exit</span>
+      </div>
+      <div class="hints search-hints hidden">
+        <span><b>▲▼</b> Navigate</span><span><b>OK</b> Type / Use place</span><span><b>BACK</b> Cancel</span>
       </div>
     </footer>
   </div>
