@@ -222,11 +222,6 @@ h2:first-child, .loading-text + h2 { margin-top: 0; }
   -webkit-flex: 1; flex: 1;
   min-height: 0;
 }
-.search-title {
-  display: -webkit-flex; display: flex;
-  -webkit-align-items: baseline; align-items: baseline;
-}
-.search-title .sub { margin-left: 1.2rem; }
 h2.search-heading {
   margin: 0;
   font-size: 1.9rem;
@@ -271,7 +266,6 @@ h2.search-heading {
 .preview-name { font-size: 1.8rem; font-weight: 600; margin-top: 0.4rem; }
 .preview-times { display: -webkit-flex; display: flex; margin-top: 1.4rem; }
 .preview-times > div { -webkit-flex: 1; flex: 1; }
-.preview-note { margin-top: 1.2rem; }
 
 .hidden { display: none !important; }
 
