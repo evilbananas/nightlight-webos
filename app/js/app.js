@@ -549,8 +549,6 @@
     else if (today.polar === 'day') on = off = 'Midnight sun';
     $('previewOn').textContent = on ? displayTime(on) : '—';
     $('previewOff').textContent = off ? displayTime(off) : '—';
-    $('previewNote').textContent = sunMode ? ''
-      : 'Custom times are on, so the place doesn\'t change when Eye Comfort Mode turns on and off.';
   }
 
   function onNavFocus(el) {
