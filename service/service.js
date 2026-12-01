@@ -102,6 +102,15 @@ service.register('setEyeComfort', function (message) {
   });
 });
 
+service.register('searchPlaces', function (message) {
+  var p = message.payload || {};
+  var limit = Math.min(Math.max(Number(p.limit) || 8, 1), 20);
+  places.search(p.query, limit, function (err, results) {
+    if (err) return fail(message, 'Could not read the places list: ' + err.message);
+    message.respond({ returnValue: true, query: p.query || '', results: results });
+  });
+});
+
 // Exits so the next call relaunches the service, e.g. with root after elevation.
 service.register('restart', function (message) {
   message.respond({ returnValue: true });
