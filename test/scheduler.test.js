@@ -281,6 +281,12 @@ test('controller previews a place\'s sun times with the offsets, even in custom 
   const mins = (s) => +s.slice(0, 2) * 60 + +s.slice(3);
   assert.ok(Math.abs(mins(p.sunset) - mins('20:21')) <= 2, p.sunset);
   assert.ok(Math.abs(mins(p.sunrise) - mins('03:43')) <= 2, p.sunrise);
+  // Tomorrow's sunrise, not this morning's: near the equinox in Tromsø they differ by several minutes.
+  const { c: march } = makeController('2024-03-20T12:00:00Z', { mode: 'sun' });
+  const sunriseToday = schedule.evaluate(cfg({ mode: 'sun' }), TROMSO, Date.parse('2024-03-20T12:00:00Z'), 0).today.sunrise;
+  const sunriseTomorrow = schedule.evaluate(cfg({ mode: 'sun' }), TROMSO, Date.parse('2024-03-21T12:00:00Z'), 0).today.sunrise;
+  assert.notStrictEqual(sunriseToday, sunriseTomorrow);
+  assert.strictEqual(march.preview(TROMSO).sunrise, sunriseTomorrow);
   assert.strictEqual(mins(p.onAt) - mins(p.sunset), 30);
   assert.strictEqual(mins(p.offAt) - mins(p.sunrise), -15);
   assert.strictEqual(c.config.mode, 'manual');
@@ -311,6 +317,32 @@ test('places search: "name, country" filters by country code', () => {
   const index = places.buildIndex(PLACES);
   assert.deepStrictEqual(places.searchIn(index, 'portland, au', 8).map((p) => p.label), ['Portland, AU']);
   assert.deepStrictEqual(places.searchIn(index, 'portland,', 8).length, 3);
+});
+
+test('places search: names with commas, and letters the folding keeps are not word breaks', () => {
+  const index = places.buildIndex('Washington, D.C.\tUS\t38.895\t-77.036\t689545\n' +
+    'Østerbro\tDK\t55.707\t12.573\t75000\nŁódź\tPL\t51.759\t19.456\t768755\n\'s-Hertogenbosch\tNL\t51.699\t5.304\t152000\n');
+  const labels = (q) => places.searchIn(index, q, 8).map((p) => p.label);
+  assert.deepStrictEqual(labels('Washington, D.C.'), ['Washington, D.C., US']);
+  assert.deepStrictEqual(labels('Washington, D.C., US'), ['Washington, D.C., US']);
+  assert.deepStrictEqual(labels('washington, d'), ['Washington, D.C., US']);
+  assert.deepStrictEqual(labels('sterbro'), []);
+  assert.deepStrictEqual(labels('odz'), []);
+  assert.deepStrictEqual(labels('lodz'), ['Łódź, PL']);
+  assert.deepStrictEqual(labels('osterbro'), ['Østerbro, DK']);
+  assert.deepStrictEqual(labels('hertogen'), ['\'s-Hertogenbosch, NL']);
+});
+
+test('controller keeps a searched place\'s name when an older lookup for the same coordinates finishes', () => {
+  const pending = [];
+  const nameLocation = (lat, lon, cb) => pending.push(cb);
+  let saved = { locationSource: 'manual', location: { latitude: 45.487, longitude: -122.804, label: null } };
+  const store = { load: () => saved, save: (d) => { saved = JSON.parse(JSON.stringify(d)); } };
+  const c = new Controller({ nameLocation, store, luna: { call: (uri, params, cb) => cb(null, {}) } });
+  assert.strictEqual(c.updateConfig({ location: { latitude: 45.487, longitude: -122.804, label: 'Beaverton, US' } }), null);
+  pending.shift()(null, 'Portland, US');
+  assert.strictEqual(c.config.location.label, 'Beaverton, US');
+  assert.strictEqual(saved.location.label, 'Beaverton, US');
 });
 
 test('places search: reads the gzipped file once for searches made while it loads', (t, done) => {

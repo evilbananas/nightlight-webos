@@ -65,9 +65,13 @@ function readText(file, cb) {
   });
 }
 
-/** Lower case without accents, so "zurich" finds "Zürich". */
+// Letters that aren't a base letter plus an accent, so NFD leaves them alone.
+var EXTRA_FOLDS = { 'ł': 'l', 'ø': 'o', 'æ': 'ae', 'ß': 'ss', 'đ': 'd', 'œ': 'oe', 'þ': 'th', 'ı': 'i' };
+
+/** Lower case without accents, so "zurich" finds "Zürich" and "lodz" finds "Łódź". Same as fold() in app/js/app.js. */
 function fold(s) {
-  return String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  return String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+    .replace(/[łøæßđœþı]/g, function (c) { return EXTRA_FOLDS[c]; });
 }
 
 /** Splits places text into rows plus a folded name per row for matching. */
@@ -86,12 +90,32 @@ function buildIndex(text) {
   return { rows: rows, keys: keys };
 }
 
+// Characters that separate words in place names. Letters the accent folding leaves alone, such as
+// "ø" or "ł", are not separators, so "sterbro" doesn't match "Østerbro".
+var WORD_SEPARATOR = /[\s\-'’.,()\/]/;
+
 /** True when `q` starts a word inside `key` other than the first, as "jean" does in "saint-jean-sur-richelieu". */
 function startsLaterWord(key, q) {
   for (var i = key.indexOf(q, 1); i !== -1; i = key.indexOf(q, i + 1)) {
-    if (!/[a-z0-9]/.test(key.charAt(i - 1))) return true;
+    if (WORD_SEPARATOR.test(key.charAt(i - 1))) return true;
   }
   return false;
+}
+
+/** 0 when `key` starts with `q`, 1 when a later word does, -1 when neither. */
+function matchRank(key, q) {
+  if (!q) return -1;
+  return key.lastIndexOf(q, 0) === 0 ? 0 : startsLaterWord(key, q) ? 1 : -1;
+}
+
+/**
+ * Splits "Portland, US" into a name and a country code prefix. Only up to two letters after the
+ * last comma count as a code, so names with commas such as "Washington, D.C." still work.
+ */
+function parseQuery(query) {
+  var text = fold(query).trim();
+  var m = /^(.*),\s*([a-z]{0,2})$/.exec(text);
+  return { full: text, name: m ? m[1].trim() : '', country: m ? m[2].toUpperCase() : '' };
 }
 
 /**
@@ -100,17 +124,22 @@ function startsLaterWord(key, q) {
  * Returns up to `limit` of { name, country, latitude, longitude, population, label }.
  */
 function searchIn(index, query, limit) {
-  var parts = String(query || '').split(',');
-  var q = fold(parts[0]).trim();
-  var cc = parts.length > 1 ? parts.slice(1).join(',').trim().toUpperCase() : '';
-  if (!q) return [];
+  var p = parseQuery(query);
+  if (!p.full) return [];
   var hits = [];
   for (var i = 0; i < index.keys.length; i++) {
     var key = index.keys[i];
-    var rank = key.lastIndexOf(q, 0) === 0 ? 0 : startsLaterWord(key, q) ? 1 : -1;
+    var rank = matchRank(key, p.full);
+    var c = null;
+    if (rank < 0 && p.name) {
+      // "Name, CC": the name matches and the country code starts with CC.
+      rank = matchRank(key, p.name);
+      if (rank < 0) continue;
+      c = index.rows[i].split('\t');
+      if (c[1].lastIndexOf(p.country, 0) !== 0) continue;
+    }
     if (rank < 0) continue;
-    var c = index.rows[i].split('\t');
-    if (cc && c[1].lastIndexOf(cc, 0) !== 0) continue;
+    c = c || index.rows[i].split('\t');
     hits.push({ rank: rank, pop: +c[4] || 0, c: c });
   }
   hits.sort(function (a, b) { return a.rank - b.rank || b.pop - a.pop; });

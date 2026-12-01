@@ -68,8 +68,9 @@ Controller.prototype.labelLocation = function () {
   this.nameLocation(loc.latitude, loc.longitude, function (err, label) {
     if (err) return self.log('Failed to name location: ' + err.message);
     var cur = self.config.location;
-    // The coordinates changed while looking up.
+    // The coordinates changed while looking up, or a place picked from search named them.
     if (!cur || cur.latitude !== loc.latitude || cur.longitude !== loc.longitude) return;
+    if (typeof cur.label === 'string') return;
     cur.label = label || '';
     if (self.configAvailable && self.store) {
       try {
@@ -194,13 +195,21 @@ Controller.prototype.updateConfig = function (patch) {
 };
 
 /**
- * Today's sun times at `loc` on the TV's clock, with the configured offsets applied to onAt/offAt,
- * whatever the current mode. Used to preview a place before picking it.
+ * Tonight's sunset and tomorrow morning's sunrise at `loc` on the TV's clock, with the configured
+ * offsets applied as onAt/offAt, whatever the current mode. Used to preview a place.
  */
 Controller.prototype.preview = function (loc) {
   var config = assign(clone(this.config), { mode: 'sun', locationSource: 'tv' });
-  var ev = schedule.evaluate(config, loc, this.now(), this.getOffset());
-  return ev.ok ? ev.today : null;
+  var today = schedule.evaluate(config, loc, this.now(), this.getOffset());
+  var tomorrow = schedule.evaluate(config, loc, this.now() + 86400000, this.getOffset());
+  if (!today.ok || !tomorrow.ok) return null;
+  return {
+    sunset: today.today.sunset,
+    onAt: today.today.onAt,
+    sunrise: tomorrow.today.sunrise,
+    offAt: tomorrow.today.offAt,
+    polar: today.today.polar
+  };
 };
 
 Controller.prototype.start = function () {

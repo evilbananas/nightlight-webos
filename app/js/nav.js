@@ -77,12 +77,15 @@ var Nav = (function () {
     ensureFocus();
     if (!current) return;
 
-    // While a text field is being edited, only Enter/Up/Down/Back leave it.
+    // While a text field is being edited, only Enter/Up/Down/Back leave it. The webOS keyboard
+    // may handle Back itself before the page sees it; then a second press reaches the code below.
     if (isInput(document.activeElement)) {
       if (key === KEY.ENTER || key === KEY.UP || key === KEY.DOWN || key === KEY.BACK || key === KEY.ESC) {
         document.activeElement.blur();
         if (key === KEY.UP) moveRow(-1);
         if (key === KEY.DOWN) moveRow(1);
+        // One press leaves the screen, as the hints say, instead of only closing the keyboard.
+        if ((key === KEY.BACK || key === KEY.ESC) && handlers.back) handlers.back();
         e.preventDefault();
       }
       return;
