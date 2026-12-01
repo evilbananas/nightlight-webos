@@ -450,6 +450,7 @@
   // Set when Enter is pressed before the results for the typed text have arrived.
   var focusFirstResult = false;
   var currentPlace = null; // the current place in the places list, looked up when the search screen opens
+  var currentPlaceSeq = 0; // counts those lookups, so only the latest one's reply is used
   var regionNames = null;
   try {
     regionNames = new Intl.DisplayNames(['en'], { type: 'region' });
@@ -573,16 +574,20 @@
   function lookUpCurrentPlace() {
     var loc = status && status.location;
     var label = hasCoords(loc) && loc.label ? loc.label : '';
+    // A reply from an earlier opening of the screen, for the place that was current then, is ignored.
+    var seq = ++currentPlaceSeq;
     // A bigger limit than a normal search, for small towns that share a name with bigger ones.
     Luna.call(SERVICE + 'searchPlaces', { query: label, limit: 50 }, function (res) {
-      if (!res.returnValue || !searchOpen) return;
+      if (!res.returnValue || !searchOpen || seq !== currentPlaceSeq) return;
       // Compared like regionIn in the service: the timezone city "Sao Paulo" is "São Paulo" in the
       // places list, and "Ho Chi Minh" is "Ho Chi Minh City".
       var name = fold(labelName(label));
       var best = null;
       var bestDist = 0.5; // degrees; further away it's another place with the same name
       res.results.forEach(function (r) {
-        var d = Math.abs(r.latitude - loc.latitude) + Math.abs(r.longitude - loc.longitude);
+        // Longitude the short way round, so places either side of the 180° line are close.
+        var dLon = Math.abs(r.longitude - loc.longitude);
+        var d = Math.abs(r.latitude - loc.latitude) + (dLon > 180 ? 360 - dLon : dLon);
         var key = fold(r.name);
         if ((key === name || key.lastIndexOf(name + ' ', 0) === 0) && d < bestDist) {
           best = r;

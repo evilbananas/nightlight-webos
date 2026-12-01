@@ -18,6 +18,9 @@ var DEFAULT_CONFIG = {
   // Place picked by search, or coordinates entered in older versions: { latitude, longitude, label, region }.
   // Kept when switching back to 'tv' so switching to 'manual' again restores it.
   location: null,
+  // Region of the TV timezone's city, remembered so it isn't looked up in the places list at
+  // every start: { timezone, region }.
+  timezoneRegion: null,
   autostart: true
 };
 

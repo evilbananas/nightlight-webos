@@ -56,6 +56,12 @@ function nearestIn(text, latitude, longitude) {
 // A place with the same name further away than this is another place.
 var SAME_PLACE_DEG = 0.5;
 
+/** Degrees of longitude between two places, the short way round, so 179.9 and -179.9 are 0.2 apart. */
+function lonDistance(a, b) {
+  var d = Math.abs(a - b);
+  return d > 180 ? 360 - d : d;
+}
+
 /**
  * Region of the place called `name` closest to the coordinates ('' if it has none). Names are
  * compared without accents, and the list's name may have more words, so the timezone city
@@ -76,7 +82,7 @@ function regionIn(text, latitude, longitude, name) {
     if (t2 === -1 || t2 > end) continue;
     if (!(Math.abs(parseFloat(text.substring(t2 + 1, end)) - latitude) < SAME_PLACE_DEG)) continue;
     var c = text.substring(start, end).split('\t');
-    var d = Math.abs(+c[2] - latitude) + Math.abs(+c[3] - longitude);
+    var d = Math.abs(+c[2] - latitude) + lonDistance(+c[3], longitude);
     if (d >= SAME_PLACE_DEG) continue;
     if (d < anyDist) {
       anyDist = d;
@@ -110,12 +116,24 @@ function describe(latitude, longitude, name, cb, file) {
   });
 }
 
+// Callers waiting for a read of each file that's in progress. At startup the saved place and the
+// timezone city can both need a region; they share one read instead of holding two copies.
+var reading = {};
+
 function readText(file, cb) {
-  fs.readFile(file || PLACES_FILE, function (err, gz) {
-    if (err) return cb(err);
+  file = file || PLACES_FILE;
+  if (reading[file]) return reading[file].push(cb);
+  reading[file] = [cb];
+  function done(err, text) {
+    var waiting = reading[file];
+    delete reading[file];
+    waiting.forEach(function (fn) { fn(err, text); });
+  }
+  fs.readFile(file, function (err, gz) {
+    if (err) return done(err);
     zlib.gunzip(gz, function (err, buf) {
-      if (err) return cb(err);
-      cb(null, buf.toString('utf8'));
+      if (err) return done(err);
+      done(null, buf.toString('utf8'));
     });
   });
 }
@@ -220,9 +238,25 @@ function areaMatches(c, area) {
  * ("rochester in", "portland, oregon", "paris texas"), biggest first within each group.
  * Returns up to `limit` of { name, region, country, latitude, longitude, population, label }.
  */
+/** True when search hit `a` ranks above `b`: a better kind of match, or the same kind and more people. */
+function better(a, b) {
+  return a.rank < b.rank || (a.rank === b.rank && a.pop > b.pop);
+}
+
+/** The population column of a row, read without splitting the whole row. */
+function population(row) {
+  var t = -1;
+  for (var k = 0; k < 4; k++) t = row.indexOf('\t', t + 1);
+  var end = row.indexOf('\t', t + 1);
+  return +row.substring(t + 1, end === -1 ? row.length : end) || 0;
+}
+
 function searchIn(index, query, limit) {
   var p = parseQuery(query);
   if (!p.full) return [];
+  limit = limit || 8;
+  // The best `limit` hits so far, best first. A short query like "s" matches tens of thousands
+  // of places, so keeping only these is much faster than collecting and sorting them all.
   var hits = [];
   for (var i = 0; i < index.keys.length; i++) {
     var key = index.keys[i];
@@ -235,11 +269,16 @@ function searchIn(index, query, limit) {
       if (areaMatches(c, p.splits[s].area)) rank = 2 + r;
     }
     if (rank < 0) continue;
-    c = c || index.rows[i].split('\t');
-    hits.push({ rank: rank, pop: +c[4] || 0, c: c });
+    var hit = { rank: rank, pop: c ? +c[4] || 0 : population(index.rows[i]), i: i };
+    if (hits.length === limit && !better(hit, hits[limit - 1])) continue;
+    // Insert after equal hits, so ties stay in list order.
+    var pos = hits.length;
+    while (pos > 0 && better(hit, hits[pos - 1])) pos--;
+    hits.splice(pos, 0, hit);
+    if (hits.length > limit) hits.pop();
   }
-  hits.sort(function (a, b) { return a.rank - b.rank || b.pop - a.pop; });
-  return hits.slice(0, limit || 8).map(function (h) {
+  return hits.map(function (h) {
+    h.c = index.rows[h.i].split('\t');
     return {
       name: h.c[0],
       region: h.c[5] || '',
