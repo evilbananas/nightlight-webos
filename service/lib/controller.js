@@ -124,13 +124,28 @@ Controller.prototype.setClock = function (offsetMin, timezone) {
   if (changed) this.tick();
 };
 
-/** Finds the region of the timezone's reference city in the background. */
+/** Sets the region of the timezone's reference city, from the saved config or looked up in the background. */
 Controller.prototype.nameTimezoneRegion = function (tz) {
   var self = this;
+  var timezone = this.timezone;
+  var saved = this.config.timezoneRegion;
+  if (saved && saved.timezone === timezone && typeof saved.region === 'string') {
+    tz.region = saved.region;
+    return;
+  }
   if (!tz.label) return;
   this.nameLocation(tz.latitude, tz.longitude, labelName(tz.label), function (err, info) {
     if (err) return self.log('Failed to find the timezone city\'s region: ' + err.message);
-    if (self.tzLocation === tz) tz.region = info && typeof info.region === 'string' ? info.region : '';
+    if (self.tzLocation !== tz) return;
+    tz.region = info && typeof info.region === 'string' ? info.region : '';
+    self.config.timezoneRegion = { timezone: timezone, region: tz.region };
+    if (self.configAvailable && self.store) {
+      try {
+        self.store.save(self.config);
+      } catch (e) {
+        self.log('Failed to save the timezone city\'s region: ' + e.message);
+      }
+    }
   });
 };
 

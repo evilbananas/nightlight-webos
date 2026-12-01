@@ -422,6 +422,63 @@ test('places: region of a timezone city spelled without accents or with fewer wo
   assert.strictEqual(places.regionIn(text, 0, 0, 'Saigon'), null);
 });
 
+test('places: region of a place just across the 180° line', () => {
+  const text = ['Labasa', 'FJ', '-16.433', '179.950', '27949', 'Northern'].join(String.fromCharCode(9));
+  assert.strictEqual(places.regionIn(text, -16.43, -179.98, 'Labasa'), 'Northern');
+});
+
+test('places search: a small limit keeps the best matches, ties in list order', () => {
+  const index = places.buildIndex(PLACES);
+  const all = places.searchIn(index, 'p', 20).map((p) => p.label + ' ' + p.population);
+  assert.deepStrictEqual(all, ['Portland, US 652503', 'Portland, US 66881', 'Portlaoise, IE 22050', 'Portland, AU 10900']);
+  assert.deepStrictEqual(places.searchIn(index, 'p', 2).map((p) => p.population), [652503, 66881]);
+  const tied = places.buildIndex(['A1', 'A2', 'A3'].map((n) => [n, 'XX', '0', '0', '5'].join(String.fromCharCode(9))).join(String.fromCharCode(10)));
+  assert.deepStrictEqual(places.searchIn(tied, 'a', 2).map((p) => p.name), ['A1', 'A2']);
+});
+
+test('places: lookups made at the same time share one read of the file', (t, done) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nightlight-places-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'places.tsv.gz');
+  fs.writeFileSync(file, require('zlib').gzipSync(PLACES));
+  const realReadFile = fs.readFile;
+  let reads = 0;
+  fs.readFile = function (f) { if (f === file) reads++; return realReadFile.apply(fs, arguments); };
+  t.after(() => { fs.readFile = realReadFile; });
+  let left = 2;
+  const check = (err, info) => {
+    assert.ifError(err);
+    assert.strictEqual(info.region, 'Oregon');
+    if (--left === 0) {
+      assert.strictEqual(reads, 1);
+      done();
+    }
+  };
+  places.describe(45.52, -122.68, 'Portland', check, file);
+  places.describe(45.52, -122.68, null, check, file);
+});
+
+test('controller remembers the timezone city\'s region instead of looking it up at every start', () => {
+  let lookups = 0;
+  const nameLocation = (lat, lon, name, cb) => { lookups++; cb(null, { label: null, region: 'Capital Region' }); };
+  let saved = null;
+  const opts = () => ({
+    nameLocation,
+    resolveTimezone: (tz) => tzlocation.findInZoneTab(ZONE_TAB, tz),
+    store: { load: () => saved, save: (d) => { saved = JSON.parse(JSON.stringify(d)); } },
+    luna: { call: (uri, params, cb) => cb(null, {}) }
+  });
+  new Controller(opts()).setClock(60, 'Europe/Copenhagen');
+  assert.strictEqual(lookups, 1);
+  assert.deepStrictEqual(saved.timezoneRegion, { timezone: 'Europe/Copenhagen', region: 'Capital Region' });
+  const c = new Controller(opts());
+  c.setClock(60, 'Europe/Copenhagen');
+  assert.strictEqual(lookups, 1);
+  assert.strictEqual(c.status().location.timezoneLocation.region, 'Capital Region');
+  c.setClock(0, 'America/New_York');
+  assert.strictEqual(lookups, 2);
+});
+
 test('controller doesn\'t look up a region for coordinates with no town nearby', () => {
   let lookups = 0;
   const nameLocation = (lat, lon, name, cb) => { lookups++; cb(null, { label: '', region: '' }); };

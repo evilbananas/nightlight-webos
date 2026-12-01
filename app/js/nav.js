@@ -85,7 +85,9 @@ var Nav = (function () {
         document.activeElement.blur();
         if (key === KEY.UP) moveRow(-1);
         if (key === KEY.DOWN) moveRow(1);
-        // One press leaves the screen, as the hints say, instead of only closing the keyboard.
+        // Back also leaves the screen the field is on, as the search screen's hints say. The only
+        // text field is the search box. One on the main screen would exit the app on that Back,
+        // so it would need its own handling here.
         if ((key === KEY.BACK || key === KEY.ESC) && handlers.back) handlers.back();
         e.preventDefault();
       }
