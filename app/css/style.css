@@ -259,7 +259,12 @@ h2.search-heading {
   cursor: pointer;
 }
 .result b { font-weight: 600; color: #ffb347; }
-.result .country { margin-left: 1rem; font-size: 1.05rem; color: #a99fbd; white-space: nowrap; }
+.result > span:first-child { -webkit-flex-shrink: 0; flex-shrink: 0; }
+/* Cut off with "…" when a long name and region don't fit together. */
+.result .country {
+  margin-left: 1rem; font-size: 1.05rem; color: #a99fbd;
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .result .meta { margin-left: auto; padding-left: 1rem; font-size: 1rem; color: #a99fbd; white-space: nowrap; }
 .search-message { margin: 0.6rem 1rem; font-size: 1.15rem; color: #a99fbd; }
 .search-preview { -webkit-flex: 1; flex: 1; min-width: 0; -webkit-align-self: flex-start; align-self: flex-start; }

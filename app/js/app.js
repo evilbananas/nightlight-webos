@@ -405,7 +405,7 @@
   var results = [];
   // Set when Enter is pressed before the results for the typed text have arrived.
   var focusFirstResult = false;
-  var currentPopulation = 0; // of the current place, looked up when the search screen opens
+  var currentPlace = null; // the current place in the places list, looked up when the search screen opens
   var regionNames = null;
   try {
     regionNames = new Intl.DisplayNames(['en'], { type: 'region' });
@@ -419,12 +419,17 @@
     }
   }
 
+  /** "Oregon, United States", or just the country when the place has no region. */
+  function placeArea(r) {
+    return (r.region ? r.region + ', ' : '') + countryName(r.country);
+  }
+
   // Folding, separators and query parsing match service/lib/places.js, so the app bolds the part
   // of a name the service matched.
   var EXTRA_FOLDS = { 'ł': 'l', 'ø': 'o', 'æ': 'ae', 'ß': 'ss', 'đ': 'd', 'œ': 'oe', 'þ': 'th', 'ı': 'i' };
 
   function fold(s) {
-    return String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+    return String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
       .replace(/[łøæßđœþı]/g, function (c) { return EXTRA_FOLDS[c]; });
   }
 
@@ -473,19 +478,19 @@
     results = [];
     $('searchInput').value = '';
     showSearchScreen(true);
-    currentPopulation = 0;
+    currentPlace = null;
     renderResults(null);
-    lookUpCurrentPopulation();
+    lookUpCurrentPlace();
     Nav.focus($('searchInput'));
     $('searchInput').focus();
   }
 
   /**
    * Saved places and the timezone location only have a name, so this finds the current place in
-   * the places list to show its population. It also loads the service's place index, so the first
+   * the places list to show its region and population. It also loads the service's place index, so the first
    * letter typed isn't slow.
    */
-  function lookUpCurrentPopulation() {
+  function lookUpCurrentPlace() {
     var loc = status && status.location;
     var label = hasCoords(loc) && loc.label ? loc.label : '';
     // A bigger limit than a normal search, for small towns that share a name with bigger ones.
@@ -502,8 +507,8 @@
         }
       });
       if (!best) return;
-      currentPopulation = best.population;
-      // While results are listed, the preview shows them; the population appears once the box is cleared.
+      currentPlace = best;
+      // While results are listed, the preview shows them; the current place appears once the box is cleared.
       if (!results.length) showPreview(null);
     });
   }
@@ -573,7 +578,7 @@
       }
       var country = document.createElement('span');
       country.className = 'country';
-      country.textContent = countryName(r.country);
+      country.textContent = placeArea(r);
       var meta = document.createElement('span');
       meta.className = 'meta';
       meta.textContent = r.latitude.toFixed(2) + ', ' + r.longitude.toFixed(2);
@@ -600,15 +605,16 @@
     var today;
     if (r) {
       $('previewCaption').textContent = 'Highlighted';
-      $('previewName').textContent = r.name + ', ' + countryName(r.country);
+      $('previewName').textContent = r.name + ', ' + placeArea(r);
       $('previewDetail').textContent = coordsText(r) + (r.population ? ' · ' + people(r.population) : '');
       today = r.today;
     } else {
       var loc = status && status.location;
       $('previewCaption').textContent = 'Current place';
-      $('previewName').textContent = hasCoords(loc) ? loc.label || coordsText(loc) : 'Not set';
+      $('previewName').textContent = currentPlace ? currentPlace.name + ', ' + placeArea(currentPlace)
+        : hasCoords(loc) ? loc.label || coordsText(loc) : 'Not set';
       $('previewDetail').textContent = hasCoords(loc)
-        ? coordsText(loc) + (currentPopulation ? ' · ' + people(currentPopulation) : '') : '';
+        ? coordsText(loc) + (currentPlace && currentPlace.population ? ' · ' + people(currentPlace.population) : '') : '';
       today = loc && loc.today;
     }
     today = today || {};

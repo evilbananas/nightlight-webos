@@ -295,9 +295,10 @@ test('controller previews a place\'s sun times with the offsets, even in custom 
   assert.deepStrictEqual(c.status().location.today, p);
 });
 
-const PLACES ='Portland\tUS\t45.523\t-122.676\t652503\nPortland\tUS\t43.661\t-70.255\t66881\n' +
+// Rows without a region are in the format older versions shipped.
+const PLACES = 'Portland\tUS\t45.523\t-122.676\t652503\tOregon\nPortland\tUS\t43.661\t-70.255\t66881\tMaine\n' +
   'Portlaoise\tIE\t53.034\t-7.299\t22050\nSaint-Jean-sur-Richelieu\tCA\t45.307\t-73.263\t95114\n' +
-  'Zürich\tCH\t47.367\t8.550\t341730\nJeannette\tUS\t40.328\t-79.615\t9654\nPortland\tAU\t-38.343\t141.604\t10900\n';
+  'Zürich\tCH\t47.367\t8.550\t341730\tZurich\nJeannette\tUS\t40.328\t-79.615\t9654\nPortland\tAU\t-38.343\t141.604\t10900\n';
 
 test('places search: name prefix before a later word, biggest first, accents and case ignored', () => {
   const index = places.buildIndex(PLACES);
@@ -306,8 +307,9 @@ test('places search: name prefix before a later word, biggest first, accents and
   assert.deepStrictEqual(places.searchIn(index, 'JEAN', 8).map((p) => p.name), ['Jeannette', 'Saint-Jean-sur-Richelieu']);
   assert.strictEqual(places.searchIn(index, 'zurich', 8)[0].label, 'Zürich, CH');
   assert.deepStrictEqual(places.searchIn(index, 'zurich', 8)[0], {
-    name: 'Zürich', country: 'CH', latitude: 47.367, longitude: 8.55, population: 341730, label: 'Zürich, CH'
+    name: 'Zürich', region: 'Zurich', country: 'CH', latitude: 47.367, longitude: 8.55, population: 341730, label: 'Zürich, CH'
   });
+  assert.deepStrictEqual(places.searchIn(index, 'portland', 3).map((p) => p.region), ['Oregon', 'Maine', '']);
   assert.strictEqual(places.searchIn(index, 'portland', 2).length, 2);
   assert.deepStrictEqual(places.searchIn(index, '  ', 8), []);
   assert.deepStrictEqual(places.searchIn(index, 'land', 8), []);
