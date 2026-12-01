@@ -36,7 +36,7 @@ var controller = new Controller({
   // pass the store's checks but hide the real config.
   store: new Store(isRoot() ? Store.CONFIG_DIR : null),
   resolveTimezone: function (tz) { return tzlocation.resolve(tz); },
-  nameLocation: function (lat, lon, cb) { places.nearest(lat, lon, cb); },
+  nameLocation: function (lat, lon, name, cb) { places.describe(lat, lon, name, cb); },
   log: log
 });
 

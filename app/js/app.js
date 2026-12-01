@@ -131,6 +131,21 @@
     return loc.latitude.toFixed(4) + ', ' + loc.longitude.toFixed(4);
   }
 
+  /**
+   * A place as two lines: "Portland, Oregon" over "United States · 45.5234, -122.6762". Places
+   * without a name (older saved coordinates with no town nearby) show only their coordinates.
+   */
+  function placeLines(loc) {
+    if (!loc.label) return { top: coordsText(loc), bottom: '' };
+    var i = loc.label.lastIndexOf(',');
+    var cc = i < 0 ? '' : loc.label.slice(i + 1).trim();
+    var name = i < 0 ? loc.label : loc.label.slice(0, i);
+    return {
+      top: name + (loc.region ? ', ' + loc.region : ''),
+      bottom: (cc ? countryName(cc) + ' · ' : '') + coordsText(loc)
+    };
+  }
+
   function hasCoords(loc) {
     return loc && loc.latitude !== null && loc.latitude !== undefined;
   }
@@ -186,8 +201,9 @@
 
     var loc = status.location;
     if (ready && hasCoords(loc)) {
-      $('locationName').textContent = loc.label || coordsText(loc);
-      $('locationDetail').textContent = (loc.label ? coordsText(loc) + ' · ' : '') + (loc.source === 'tv' ? 'TV timezone' : 'Chosen place');
+      var lines = placeLines(loc);
+      $('locationName').textContent = lines.top;
+      $('locationDetail').textContent = (lines.bottom ? lines.bottom + ' · ' : '') + (loc.source === 'tv' ? 'TV timezone' : 'Chosen place');
     } else {
       $('locationName').textContent = ready && loc && loc.error ? 'Not set' : '—';
       $('locationDetail').textContent = ready && loc && loc.error ? loc.error : '';
@@ -255,17 +271,17 @@
     qsa('.loc-manual').forEach(function (el) { el.classList.toggle('hidden', draft.locationSource !== 'manual'); });
 
     var tzLoc = status && status.location ? status.location.timezoneLocation : null;
-    $('tzLocationName').textContent = tzLoc
-      ? tzLoc.label || coordsText(tzLoc)
+    var tzLines = tzLoc ? placeLines(tzLoc) : null;
+    $('tzLocationName').textContent = tzLines
+      ? tzLines.top
       : status && status.clock.timezone ? 'Unknown for ' + status.clock.timezone : '—';
-    $('tzLocationDetail').textContent = tzLoc && tzLoc.label ? coordsText(tzLoc) : '';
+    $('tzLocationDetail').textContent = tzLines ? tzLines.bottom : '';
 
-    // A place saved by an older version may have no name, or '' when none was found nearby.
     var place = draft.location;
-    $('placeName').textContent = place ? place.label || coordsText(place) : 'Search for a town or city';
+    var placeText = place ? placeLines(place) : null;
+    $('placeName').textContent = placeText ? placeText.top : 'Search for a town or city';
     $('placeName').classList.toggle('empty', !place);
-    $('placeDetail').textContent = !place ? 'Using the TV timezone until you pick a place'
-      : place.label ? coordsText(place) : '';
+    $('placeDetail').textContent = placeText ? placeText.bottom : 'Using the TV timezone until you pick a place';
 
     Nav.ensureFocus();
   }
@@ -612,7 +628,7 @@
       var loc = status && status.location;
       $('previewCaption').textContent = 'Current place';
       $('previewName').textContent = currentPlace ? currentPlace.name + ', ' + placeArea(currentPlace)
-        : hasCoords(loc) ? loc.label || coordsText(loc) : 'Not set';
+        : hasCoords(loc) ? placeLines(loc).top : 'Not set';
       $('previewDetail').textContent = hasCoords(loc)
         ? coordsText(loc) + (currentPlace && currentPlace.population ? ' · ' + people(currentPlace.population) : '') : '';
       today = loc && loc.today;
@@ -637,11 +653,11 @@
   function pick(i) {
     var r = results[i];
     if (!r || !draft) return;
-    setValue('location', { latitude: r.latitude, longitude: r.longitude, label: r.label });
+    setValue('location', { latitude: r.latitude, longitude: r.longitude, label: r.label, region: r.region });
     setValue('locationSource', 'manual');
     manualDraft = false;
     clearTimeout(saveTimer);
-    save('Location set to ' + r.label);
+    save('Location set to ' + r.name + (r.region ? ', ' + r.region : ''));
     // After the source is Search, so the Place box is showing to take focus.
     closeSearch();
   }

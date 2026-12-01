@@ -243,7 +243,7 @@ test('places: nearest town, a city over its own districts, across the antimeridi
 
 test('controller names manual coordinates when they are saved, and ones saved before naming existed', () => {
   let lookups = 0;
-  const nameLocation = (lat, lon, cb) => { lookups++; cb(null, `${lat}/${lon}`); };
+  const nameLocation = (lat, lon, name, cb) => { lookups++; cb(null, { label: `${lat}/${lon}`, region: 'R' }); };
   let saved = { locationSource: 'manual', location: { latitude: 48.86, longitude: 2.34, label: null } };
   const c = new Controller({
     nameLocation,
@@ -261,18 +261,48 @@ test('controller names manual coordinates when they are saved, and ones saved be
 
 test('controller keeps the name of a place picked from search instead of looking one up', () => {
   let lookups = 0;
-  const nameLocation = (lat, lon, cb) => { lookups++; cb(null, 'Portland, US'); };
+  const nameLocation = (lat, lon, name, cb) => { lookups++; cb(null, { label: 'Portland, US', region: 'Oregon' }); };
   let saved = null;
   const c = new Controller({
     nameLocation,
     store: { load: () => saved, save: (d) => { saved = d; } },
     luna: { call: (uri, params, cb) => cb(null, {}) }
   });
-  const beaverton = { latitude: 45.487, longitude: -122.804, label: 'Beaverton, US' };
+  const beaverton = { latitude: 45.487, longitude: -122.804, label: 'Beaverton, US', region: 'Oregon' };
   assert.strictEqual(c.updateConfig({ locationSource: 'manual', location: beaverton }), null);
   assert.strictEqual(saved.location.label, 'Beaverton, US');
   assert.strictEqual(c.status().location.label, 'Beaverton, US');
+  assert.strictEqual(c.status().location.region, 'Oregon');
   assert.strictEqual(lookups, 0);
+});
+
+test('controller finds the region of a place saved before regions were stored, keeping its name', () => {
+  const asked = [];
+  const nameLocation = (lat, lon, name, cb) => { asked.push(name); cb(null, { label: null, region: 'South Denmark' }); };
+  let saved = { locationSource: 'manual', location: { latitude: 54.99, longitude: 9.872, label: 'Guderup, DK' } };
+  const c = new Controller({
+    nameLocation,
+    store: { load: () => saved, save: (d) => { saved = JSON.parse(JSON.stringify(d)); } },
+    luna: { call: (uri, params, cb) => cb(null, {}) }
+  });
+  assert.deepStrictEqual(asked, ['Guderup']);
+  assert.strictEqual(saved.location.label, 'Guderup, DK');
+  assert.strictEqual(saved.location.region, 'South Denmark');
+  new Controller({ nameLocation, store: { load: () => saved, save: () => {} }, luna: c.luna });
+  assert.strictEqual(asked.length, 1);
+});
+
+test('controller finds the region of the TV timezone\'s city', () => {
+  const nameLocation = (lat, lon, name, cb) => cb(null, { label: null, region: name === 'Copenhagen' ? 'Capital Region' : '' });
+  const c = new Controller({
+    nameLocation,
+    resolveTimezone: (tz) => tzlocation.findInZoneTab(ZONE_TAB, tz),
+    store: { load: () => null, save: () => {} },
+    luna: { call: (uri, params, cb) => cb(null, {}) }
+  });
+  c.setClock(60, 'Europe/Copenhagen');
+  assert.strictEqual(c.status().location.timezoneLocation.region, 'Capital Region');
+  assert.strictEqual(c.status().location.region, 'Capital Region');
 });
 
 test('controller previews a place\'s sun times with the offsets, even in custom times mode', () => {
@@ -337,14 +367,23 @@ test('places search: names with commas, and letters the folding keeps are not wo
 
 test('controller keeps a searched place\'s name when an older lookup for the same coordinates finishes', () => {
   const pending = [];
-  const nameLocation = (lat, lon, cb) => pending.push(cb);
+  const nameLocation = (lat, lon, name, cb) => pending.push(cb);
   let saved = { locationSource: 'manual', location: { latitude: 45.487, longitude: -122.804, label: null } };
   const store = { load: () => saved, save: (d) => { saved = JSON.parse(JSON.stringify(d)); } };
   const c = new Controller({ nameLocation, store, luna: { call: (uri, params, cb) => cb(null, {}) } });
-  assert.strictEqual(c.updateConfig({ location: { latitude: 45.487, longitude: -122.804, label: 'Beaverton, US' } }), null);
-  pending.shift()(null, 'Portland, US');
+  const beaverton = { latitude: 45.487, longitude: -122.804, label: 'Beaverton, US', region: 'Oregon' };
+  assert.strictEqual(c.updateConfig({ location: beaverton }), null);
+  pending.shift()(null, { label: 'Portland, US', region: 'Oregon' });
   assert.strictEqual(c.config.location.label, 'Beaverton, US');
   assert.strictEqual(saved.location.label, 'Beaverton, US');
+});
+
+test('places: region of a named place near the coordinates, not of one with the same name far away', () => {
+  assert.strictEqual(places.regionIn(PLACES, 43.66, -70.25, 'Portland'), 'Maine');
+  assert.strictEqual(places.regionIn(PLACES, 45.5, -122.7, 'Portland'), 'Oregon');
+  assert.strictEqual(places.regionIn(PLACES, -38.3, 141.6, 'Portland'), '');
+  assert.strictEqual(places.regionIn(PLACES, 10, 10, 'Portland'), null);
+  assert.strictEqual(places.regionIn(PLACES, 45.5, -122.7, 'Portl'), null);
 });
 
 test('places search: reads the gzipped file once for searches made while it loads', (t, done) => {
@@ -365,7 +404,7 @@ test('places search: reads the gzipped file once for searches made while it load
 test('controller remembers when no place is nearby, and drops a name looked up for old coordinates', () => {
   const pending = [];
   let lookups = 0;
-  const nameLocation = (lat, lon, cb) => { lookups++; pending.push(cb); };
+  const nameLocation = (lat, lon, name, cb) => { lookups++; pending.push(cb); };
   let saved = { locationSource: 'manual', location: { latitude: 0, longitude: -30, label: null } };
   const store = { load: () => saved, save: (d) => { saved = JSON.parse(JSON.stringify(d)); } };
   const luna = { call: (uri, params, cb) => cb(null, {}) };
@@ -380,10 +419,11 @@ test('controller remembers when no place is nearby, and drops a name looked up f
 
   assert.strictEqual(c.updateConfig({ location: { latitude: 48.86, longitude: 2.34 } }), null);
   assert.strictEqual(c.updateConfig({ location: { latitude: 51.5, longitude: -0.12 } }), null);
-  pending.shift()(null, 'Paris, FR');
+  pending.shift()(null, { label: 'Paris, FR', region: 'Île-de-France' });
   assert.strictEqual(c.config.location.label, null);
-  pending.shift()(null, 'London, GB');
+  pending.shift()(null, { label: 'London, GB', region: 'England' });
   assert.strictEqual(saved.location.label, 'London, GB');
+  assert.strictEqual(saved.location.region, 'England');
 });
 
 test('timezone location: reads zone.tab first, then zone1970.tab, skipping missing files', (t) => {
