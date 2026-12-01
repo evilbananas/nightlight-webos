@@ -18,8 +18,7 @@
   var saving = false;
   var pollTimer = null;
   var serviceError = null;
-  var renderedLocation = null;
-  // Manual location picked in the UI but no coordinates saved yet (saved on "Use").
+  // Search picked as the source but no place chosen yet; saved once a place is picked.
   var manualDraft = false;
   var elevateState = 'idle'; // 'idle' | 'running' | 'done' | 'failed'
   var elevateError = null;
@@ -188,7 +187,7 @@
     var loc = status.location;
     if (ready && hasCoords(loc)) {
       $('locationName').textContent = loc.label || coordsText(loc);
-      $('locationDetail').textContent = (loc.label ? coordsText(loc) + ' · ' : '') + (loc.source === 'tv' ? 'TV timezone' : 'Manual coordinates');
+      $('locationDetail').textContent = (loc.label ? coordsText(loc) + ' · ' : '') + (loc.source === 'tv' ? 'TV timezone' : 'Chosen place');
     } else {
       $('locationName').textContent = ready && loc && loc.error ? 'Not set' : '—';
       $('locationDetail').textContent = ready && loc && loc.error ? loc.error : '';
@@ -261,14 +260,12 @@
       : status && status.clock.timezone ? 'Unknown for ' + status.clock.timezone : '—';
     $('tzLocationDetail').textContent = tzLoc && tzLoc.label ? coordsText(tzLoc) : '';
 
-    // Prefill manual coordinates from the timezone location when none are saved yet.
-    var loc = draft.location || tzLoc;
-    var locKey = loc ? loc.latitude + ',' + loc.longitude : '';
-    if (locKey !== renderedLocation && document.activeElement !== $('lat') && document.activeElement !== $('lon')) {
-      $('lat').value = loc ? loc.latitude.toFixed(4) : '';
-      $('lon').value = loc ? loc.longitude.toFixed(4) : '';
-      renderedLocation = locKey;
-    }
+    // A place saved by an older version may have no name, or '' when none was found nearby.
+    var place = draft.location;
+    $('placeName').textContent = place ? place.label || coordsText(place) : 'Search for a town or city';
+    $('placeName').classList.toggle('empty', !place);
+    $('placeDetail').textContent = !place ? 'Using the TV timezone until you pick a place'
+      : place.label ? coordsText(place) : '';
 
     Nav.ensureFocus();
   }
@@ -325,7 +322,7 @@
     pollTimer = null;
   }
 
-  function save() {
+  function save(doneText) {
     if (!hasPending()) return;
     var patch = pending;
     pending = {};
@@ -337,7 +334,7 @@
         if (status) draft = status.configAvailable === false ? null : clone(status.config);
         render();
       } else {
-        toast('Saved');
+        toast(doneText || 'Saved');
       }
     });
   }
@@ -349,7 +346,7 @@
       if (manualDraft) {
         draft.locationSource = value;
         renderSettings();
-        toast('Enter coordinates and press Use');
+        toast('Pick a place to use Search');
         return;
       }
     }
@@ -396,19 +393,198 @@
     });
   }
 
-  function saveCoords() {
-    var lat = parseFloat(String($('lat').value).replace(',', '.'));
-    var lon = parseFloat(String($('lon').value).replace(',', '.'));
-    if (!(lat >= -90 && lat <= 90) || !(lon >= -180 && lon <= 180)) {
-      toast('Latitude must be between -90 and 90, longitude between -180 and 180');
+  // ---- place search ------------------------------------------------------
+
+  var SEARCH_DELAY_MS = 250;
+  // Fits above the TV's on-screen keyboard.
+  var SEARCH_LIMIT = 6;
+  var searchOpen = false;
+  var searchTimer = null;
+  var searchSeq = 0;
+  var searchQuery = '';
+  var results = [];
+  // Set when Enter is pressed before the results for the typed text have arrived.
+  var focusFirstResult = false;
+  var regionNames = null;
+  try {
+    regionNames = new Intl.DisplayNames(['en'], { type: 'region' });
+  } catch (e) { /* country codes are shown instead */ }
+
+  function countryName(cc) {
+    try {
+      return (regionNames && regionNames.of(cc)) || cc;
+    } catch (e) {
+      return cc;
+    }
+  }
+
+  // Same folding as the service, so the matched part of a name can be bolded.
+  function fold(s) {
+    return String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  }
+
+  function people(n) {
+    if (n >= 1e6) return (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M people';
+    if (n >= 1000) return Math.round(n / 1000) + 'k people';
+    return n ? n + ' people' : '';
+  }
+
+  function showSearchScreen(show) {
+    searchOpen = show;
+    document.querySelector('main').classList.toggle('hidden', show);
+    $('search').classList.toggle('hidden', !show);
+    document.querySelector('.main-hints').classList.toggle('hidden', show);
+    document.querySelector('.search-hints').classList.toggle('hidden', !show);
+  }
+
+  function openSearch() {
+    if (!draft) return;
+    searchQuery = '';
+    results = [];
+    $('searchInput').value = '';
+    showSearchScreen(true);
+    renderResults(null);
+    // Loads the service's place index now, so the first letter typed isn't slow.
+    Luna.call(SERVICE + 'searchPlaces', { query: '' }, function () {});
+    Nav.focus($('searchInput'));
+    $('searchInput').focus();
+  }
+
+  function closeSearch() {
+    clearTimeout(searchTimer);
+    searchSeq++;
+    focusFirstResult = false;
+    $('searchInput').blur();
+    showSearchScreen(false);
+    Nav.focus($('placeBox'));
+  }
+
+  function runSearch() {
+    clearTimeout(searchTimer);
+    var query = $('searchInput').value;
+    var seq = ++searchSeq;
+    if (!query.trim()) {
+      searchQuery = '';
+      results = [];
+      renderResults(null);
       return;
     }
-    setValue('location', { latitude: lat, longitude: lon, label: null });
+    Luna.call(SERVICE + 'searchPlaces', { query: query, limit: SEARCH_LIMIT }, function (res) {
+      if (seq !== searchSeq || !searchOpen) return;
+      searchQuery = query;
+      results = res.returnValue ? res.results : [];
+      renderResults(res.returnValue ? null : res.errorText || 'Search failed');
+      if (focusFirstResult) {
+        focusFirstResult = false;
+        if (results.length) Nav.focus(document.querySelector('.result'));
+      }
+    });
+  }
+
+  function renderResults(error) {
+    var list = $('searchResults');
+    list.textContent = '';
+    var q = fold(searchQuery.split(',')[0].trim());
+    results.forEach(function (r, i) {
+      var row = document.createElement('div');
+      row.className = 'nav-row';
+      var b = document.createElement('button');
+      b.className = 'focusable result';
+      b.setAttribute('data-action', 'pick');
+      b.setAttribute('data-index', i);
+      var name = document.createElement('span');
+      var key = fold(r.name);
+      var at = key.lastIndexOf(q, 0) === 0 ? 0 : key.search(new RegExp('[^a-z0-9]' + q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+      if (at > 0) at++;
+      if (q && at >= 0) {
+        name.appendChild(document.createTextNode(r.name.slice(0, at)));
+        var bold = document.createElement('b');
+        bold.textContent = r.name.slice(at, at + q.length);
+        name.appendChild(bold);
+        name.appendChild(document.createTextNode(r.name.slice(at + q.length)));
+      } else {
+        name.textContent = r.name;
+      }
+      var country = document.createElement('span');
+      country.className = 'country';
+      country.textContent = countryName(r.country);
+      var meta = document.createElement('span');
+      meta.className = 'meta';
+      meta.textContent = r.latitude.toFixed(2) + ', ' + r.longitude.toFixed(2);
+      b.appendChild(name);
+      b.appendChild(country);
+      b.appendChild(meta);
+      row.appendChild(b);
+      list.appendChild(row);
+    });
+    $('searchMessage').textContent = error
+      || (!searchQuery ? 'Type the name of a town or city. Add a comma and a country code to narrow it down, e.g. Portland, US.'
+        : results.length ? '' : 'No places match “' + searchQuery + '”');
+    showPreview(results[0] || null);
+  }
+
+  /** Shows the highlighted place, or the current location when `r` is null. */
+  function showPreview(r) {
+    var today;
+    if (r) {
+      $('previewCaption').textContent = 'Highlighted';
+      $('previewName').textContent = r.name + ', ' + countryName(r.country);
+      $('previewDetail').textContent = coordsText(r) + (r.population ? ' · ' + people(r.population) : '');
+      today = r.today;
+    } else {
+      var loc = status && status.location;
+      $('previewCaption').textContent = 'Current place';
+      $('previewName').textContent = hasCoords(loc) ? loc.label || coordsText(loc) : 'Not set';
+      $('previewDetail').textContent = hasCoords(loc)
+        ? (loc.label ? coordsText(loc) + ' · ' : '') + (loc.source === 'tv' ? 'TV timezone' : 'Chosen place') : '';
+      today = status && status.schedule && status.schedule.ok ? status.schedule.today : null;
+    }
+    today = today || {};
+    var sunMode = !draft || draft.mode === 'sun';
+    $('previewOnCaption').textContent = sunMode ? 'Tonight on' : 'Sunset';
+    $('previewOffCaption').textContent = sunMode ? 'Tomorrow off' : 'Sunrise';
+    var on = sunMode ? today.onAt : today.sunset;
+    var off = sunMode ? today.offAt : today.sunrise;
+    if (today.polar === 'night') on = off = 'Polar night';
+    else if (today.polar === 'day') on = off = 'Midnight sun';
+    $('previewOn').textContent = on ? displayTime(on) : '—';
+    $('previewOff').textContent = off ? displayTime(off) : '—';
+    $('previewNote').textContent = sunMode ? ''
+      : 'Custom times are on, so the place doesn\'t change when Eye Comfort Mode turns on and off.';
+  }
+
+  function onNavFocus(el) {
+    if (!searchOpen || !el.classList.contains('result')) return;
+    showPreview(results[+el.getAttribute('data-index')] || null);
+  }
+
+  function pick(i) {
+    var r = results[i];
+    if (!r || !draft) return;
+    setValue('location', { latitude: r.latitude, longitude: r.longitude, label: r.label });
     setValue('locationSource', 'manual');
     manualDraft = false;
-    renderedLocation = null;
-    save();
+    clearTimeout(saveTimer);
+    save('Location set to ' + r.label);
+    // After the source is Search, so the Place box is showing to take focus.
+    closeSearch();
   }
+
+  $('searchInput').addEventListener('input', function () {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(runSearch, SEARCH_DELAY_MS);
+  }, false);
+
+  // nav.js closes the keyboard on Enter; this then moves on to the first result.
+  $('searchInput').addEventListener('keydown', function (e) {
+    if (e.keyCode !== 13) return;
+    if ($('searchInput').value !== searchQuery) {
+      focusFirstResult = true;
+      runSearch();
+    } else if (results.length) {
+      setTimeout(function () { Nav.focus(document.querySelector('.result')); }, 0);
+    }
+  }, false);
 
   // Requests root for the service through Homebrew Channel, once per app launch, the
   // same way other homebrew apps do. Nothing is shown on the TV unless it fails.
@@ -450,10 +626,19 @@
       adjust(el.parentNode, +el.getAttribute('data-dir'));
       return;
     }
+    // Buttons with text and icons inside: a click can land on a child.
+    while (el && el !== document && !(el.getAttribute && el.getAttribute('data-action'))) el = el.parentNode;
+    if (!el || el === document) return;
     switch (el.getAttribute('data-action')) {
       case 'toggle': if (status) setEyeComfort(status.eyeComfort.tv !== true); break;
-      case 'save-coords': saveCoords(); break;
+      case 'open-search': openSearch(); break;
+      case 'pick': pick(+el.getAttribute('data-index')); break;
     }
+  }
+
+  function onBack() {
+    if (searchOpen) closeSearch();
+    else exitApp();
   }
 
   function exitApp() {
@@ -466,7 +651,7 @@
     else startPolling();
   }
 
-  Nav.init({ adjust: adjust, back: exitApp });
+  Nav.init({ adjust: adjust, back: onBack, focus: onNavFocus });
   document.addEventListener('click', onClick, false);
   document.addEventListener('visibilitychange', onVisibility, false);
   document.addEventListener('webkitvisibilitychange', onVisibility, false);

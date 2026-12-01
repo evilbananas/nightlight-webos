@@ -13,8 +13,11 @@ var DEFAULT_CONFIG = {
   sunriseOffset: 0, // minutes, applied to sunrise (turn off)
   manualStart: '21:00',
   manualEnd: '07:00',
-  locationSource: 'tv', // 'tv' (coordinates of the TV's timezone) | 'manual'
-  location: null, // manual coordinates: { latitude, longitude, label }
+  // 'tv' (coordinates of the TV's timezone) | 'manual' (shown as Search in the app)
+  locationSource: 'tv',
+  // Place picked by search, or coordinates entered in older versions: { latitude, longitude, label }.
+  // Kept when switching back to 'tv' so switching to 'manual' again restores it.
+  location: null,
   autostart: true
 };
 
@@ -60,7 +63,7 @@ function validateConfig(c) {
   if (isNaN(parseHHMM(c.manualEnd))) return 'manualEnd must be HH:MM';
   if (parseHHMM(c.manualStart) === parseHHMM(c.manualEnd)) return 'manualStart and manualEnd must differ';
   if (c.locationSource !== 'tv' && c.locationSource !== 'manual') return 'locationSource must be "tv" or "manual"';
-  if (c.locationSource === 'manual' && !c.location) return 'Enter coordinates to use a manual location';
+  if (c.locationSource === 'manual' && !c.location) return 'Choose a place before using Search';
   if (c.location) {
     var loc = c.location;
     if (!isNum(loc.latitude) || loc.latitude < -90 || loc.latitude > 90) return 'latitude must be between -90 and 90';
