@@ -61,8 +61,9 @@ function Controller(opts) {
   this.tvState = null;
 }
 
+/** A label of '' means no town was found nearby, so there's no region to find either. */
 function needsNaming(loc) {
-  return !!loc && (typeof loc.label !== 'string' || typeof loc.region !== 'string');
+  return !!loc && (typeof loc.label !== 'string' || (loc.label !== '' && typeof loc.region !== 'string'));
 }
 
 /** "Portland, US" -> "Portland"; the country code follows the last comma. */

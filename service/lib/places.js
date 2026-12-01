@@ -56,22 +56,39 @@ function nearestIn(text, latitude, longitude) {
 // A place with the same name further away than this is another place.
 var SAME_PLACE_DEG = 0.5;
 
-/** Region of the place called `name` closest to the coordinates ('' if it has none), or null if there's none nearby. */
+/**
+ * Region of the place called `name` closest to the coordinates ('' if it has none). Names are
+ * compared without accents, and the list's name may have more words, so the timezone city
+ * "Sao Paulo" finds "São Paulo" and "Ho Chi Minh" finds "Ho Chi Minh City". Without a match, it's
+ * the nearest place's region; null when there's no place nearby at all.
+ */
 function regionIn(text, latitude, longitude, name) {
-  var best = null;
-  var bestDist = SAME_PLACE_DEG;
-  var prefix = name + '\t';
+  var q = fold(name);
+  var named = null;
+  var namedDist = SAME_PLACE_DEG;
+  var any = null;
+  var anyDist = SAME_PLACE_DEG;
   for (var start = 0, end; start < text.length; start = end + 1) {
     end = text.indexOf('\n', start);
     if (end === -1) end = text.length;
-    if (!text.startsWith(prefix, start)) continue;
+    // Reading the latitude first skips most lines without splitting them, as in nearestRow.
+    var t2 = text.indexOf('\t', text.indexOf('\t', start) + 1);
+    if (t2 === -1 || t2 > end) continue;
+    if (!(Math.abs(parseFloat(text.substring(t2 + 1, end)) - latitude) < SAME_PLACE_DEG)) continue;
     var c = text.substring(start, end).split('\t');
     var d = Math.abs(+c[2] - latitude) + Math.abs(+c[3] - longitude);
-    if (d < bestDist) {
-      bestDist = d;
-      best = c;
+    if (d >= SAME_PLACE_DEG) continue;
+    if (d < anyDist) {
+      anyDist = d;
+      any = c;
+    }
+    var key = fold(c[0]);
+    if (d < namedDist && (key === q || key.lastIndexOf(q + ' ', 0) === 0)) {
+      namedDist = d;
+      named = c;
     }
   }
+  var best = named || any;
   return best ? best[5] || '' : null;
 }
 

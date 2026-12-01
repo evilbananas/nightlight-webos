@@ -105,10 +105,11 @@ service.register('setEyeComfort', function (message) {
 service.register('searchPlaces', function (message) {
   var p = message.payload || {};
   var limit = Math.min(Math.max(Number(p.limit) || 8, 1), 50);
-  places.search(p.query, limit, function (err, results) {
+  var query = typeof p.query === 'string' ? p.query : '';
+  places.search(query, limit, function (err, results) {
     if (err) return fail(message, 'Could not read the places list: ' + err.message);
     results.forEach(function (r) { r.today = controller.preview(r); });
-    message.respond({ returnValue: true, query: p.query || '', results: results });
+    message.respond({ returnValue: true, query: query, results: results });
   });
 });
 
