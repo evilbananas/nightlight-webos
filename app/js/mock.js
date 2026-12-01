@@ -47,7 +47,8 @@ window.MockLuna = (function () {
     var loc = c.locationSource === 'manual' ? c.location : TZ_LOC;
     state.location = {
       source: c.locationSource, latitude: loc.latitude, longitude: loc.longitude,
-      label: loc.label, timezoneLocation: TZ_LOC, error: null
+      label: loc.label, timezoneLocation: TZ_LOC, error: null,
+      today: { onAt: '16:09', offAt: '07:41', sunset: '16:09', sunrise: '07:41', polar: null }
     };
     return JSON.parse(JSON.stringify(state));
   }

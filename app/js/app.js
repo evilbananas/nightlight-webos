@@ -405,6 +405,7 @@
   var results = [];
   // Set when Enter is pressed before the results for the typed text have arrived.
   var focusFirstResult = false;
+  var currentPopulation = 0; // of the current place, looked up when the search screen opens
   var regionNames = null;
   try {
     regionNames = new Intl.DisplayNames(['en'], { type: 'region' });
@@ -443,11 +444,38 @@
     results = [];
     $('searchInput').value = '';
     showSearchScreen(true);
+    currentPopulation = 0;
     renderResults(null);
-    // Loads the service's place index now, so the first letter typed isn't slow.
-    Luna.call(SERVICE + 'searchPlaces', { query: '' }, function () {});
+    lookUpCurrentPopulation();
     Nav.focus($('searchInput'));
     $('searchInput').focus();
+  }
+
+  /**
+   * Saved places and the timezone location only have a name, so this finds the current place in
+   * the places list to show its population. It also loads the service's place index, so the first
+   * letter typed isn't slow.
+   */
+  function lookUpCurrentPopulation() {
+    var loc = status && status.location;
+    var label = hasCoords(loc) && loc.label ? loc.label : '';
+    var seq = searchSeq;
+    Luna.call(SERVICE + 'searchPlaces', { query: label, limit: 20 }, function (res) {
+      if (!res.returnValue || !searchOpen || seq !== searchSeq) return;
+      var name = label.split(',')[0];
+      var best = null;
+      var bestDist = 0.5; // degrees; further away it's another place with the same name
+      res.results.forEach(function (r) {
+        var d = Math.abs(r.latitude - loc.latitude) + Math.abs(r.longitude - loc.longitude);
+        if (r.name === name && d < bestDist) {
+          best = r;
+          bestDist = d;
+        }
+      });
+      if (!best) return;
+      currentPopulation = best.population;
+      if (!results.length) showPreview(null);
+    });
   }
 
   function closeSearch() {
@@ -535,8 +563,8 @@
       $('previewCaption').textContent = 'Current place';
       $('previewName').textContent = hasCoords(loc) ? loc.label || coordsText(loc) : 'Not set';
       $('previewDetail').textContent = hasCoords(loc)
-        ? (loc.label ? coordsText(loc) + ' · ' : '') + (loc.source === 'tv' ? 'TV timezone' : 'Chosen place') : '';
-      today = status && status.schedule && status.schedule.ok ? status.schedule.today : null;
+        ? coordsText(loc) + (currentPopulation ? ' · ' + people(currentPopulation) : '') : '';
+      today = loc && loc.today;
     }
     today = today || {};
     var sunMode = !draft || draft.mode === 'sun';

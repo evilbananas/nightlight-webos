@@ -230,6 +230,8 @@ Controller.prototype.status = function () {
       longitude: loc ? loc.longitude : null,
       label: loc ? loc.label || null : null,
       timezoneLocation: this.tzLocation ? clone(this.tzLocation) : null,
+      // Sun times at the current place whatever the mode, for the search screen's preview.
+      today: loc ? this.preview(loc) : null,
       error: this.locationError()
     }
   };
