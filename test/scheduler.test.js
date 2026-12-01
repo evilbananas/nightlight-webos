@@ -383,7 +383,27 @@ test('places: region of a named place near the coordinates, not of one with the 
   assert.strictEqual(places.regionIn(PLACES, 45.5, -122.7, 'Portland'), 'Oregon');
   assert.strictEqual(places.regionIn(PLACES, -38.3, 141.6, 'Portland'), '');
   assert.strictEqual(places.regionIn(PLACES, 10, 10, 'Portland'), null);
-  assert.strictEqual(places.regionIn(PLACES, 45.5, -122.7, 'Portl'), null);
+});
+
+test('places: region of a timezone city spelled without accents or with fewer words, else the nearest place\'s', () => {
+  const text = [
+    ['São Paulo', 'BR', '-23.548', '-46.636', '12400232', 'São Paulo'],
+    ['Guarulhos', 'BR', '-23.463', '-46.533', '1169577', 'São Paulo'],
+    ['Ho Chi Minh City', 'VN', '10.823', '106.630', '8993082', 'Ho Chi Minh'],
+    ['Thu Duc', 'VN', '10.850', '106.770', '500000', 'Other']
+  ].map((c) => c.join(String.fromCharCode(9))).join(String.fromCharCode(10));
+  assert.strictEqual(places.regionIn(text, -23.533, -46.617, 'Sao Paulo'), 'São Paulo');
+  assert.strictEqual(places.regionIn(text, 10.75, 106.667, 'Ho Chi Minh'), 'Ho Chi Minh');
+  assert.strictEqual(places.regionIn(text, 10.85, 106.76, 'Saigon'), 'Other');
+  assert.strictEqual(places.regionIn(text, 0, 0, 'Saigon'), null);
+});
+
+test('controller doesn\'t look up a region for coordinates with no town nearby', () => {
+  let lookups = 0;
+  const nameLocation = (lat, lon, name, cb) => { lookups++; cb(null, { label: '', region: '' }); };
+  const saved = { locationSource: 'manual', location: { latitude: 0, longitude: -30, label: '' } };
+  new Controller({ nameLocation, store: { load: () => saved, save: () => {} }, luna: { call: (uri, params, cb) => cb(null, {}) } });
+  assert.strictEqual(lookups, 0);
 });
 
 test('places search: reads the gzipped file once for searches made while it loads', (t, done) => {

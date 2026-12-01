@@ -477,6 +477,31 @@
       .replace(/[łøæßđœþı]/g, function (c) { return EXTRA_FOLDS[c]; });
   }
 
+  /**
+   * fold() plus, for each folded character, where it came from in `s`, so a match in the folded
+   * text can be cut from the original. Folding can change the length ("ß" -> "ss", accents
+   * stored as separate marks drop out), so the same index doesn't work for both.
+   */
+  function foldWithMap(s) {
+    var key = '';
+    var from = []; // index in `s` of the character each folded character came from
+    s = String(s);
+    for (var i = 0; i < s.length; i++) {
+      var f = fold(s.charAt(i));
+      for (var k = 0; k < f.length; k++) from.push(i);
+      key += f;
+    }
+    return { key: key, from: from };
+  }
+
+  /** The original text of folded characters [at, at + len) in `s`, with the accent marks after it. */
+  function originalSpan(s, map, at, len) {
+    var start = map.from[at];
+    var end = map.from[at + len - 1] + 1;
+    while (end < s.length && /[̀-ͯ]/.test(s.charAt(end))) end++;
+    return { start: start, end: end };
+  }
+
   var WORD_SEPARATOR = /[\s\-'’.,()\/]/;
 
   /** The texts the service tries to match: the whole query, then the name before ", CC". */
@@ -541,12 +566,15 @@
     // A bigger limit than a normal search, for small towns that share a name with bigger ones.
     Luna.call(SERVICE + 'searchPlaces', { query: label, limit: 50 }, function (res) {
       if (!res.returnValue || !searchOpen) return;
-      var name = labelName(label);
+      // Compared like regionIn in the service: the timezone city "Sao Paulo" is "São Paulo" in the
+      // places list, and "Ho Chi Minh" is "Ho Chi Minh City".
+      var name = fold(labelName(label));
       var best = null;
       var bestDist = 0.5; // degrees; further away it's another place with the same name
       res.results.forEach(function (r) {
         var d = Math.abs(r.latitude - loc.latitude) + Math.abs(r.longitude - loc.longitude);
-        if (r.name === name && d < bestDist) {
+        var key = fold(r.name);
+        if ((key === name || key.lastIndexOf(name + ' ', 0) === 0) && d < bestDist) {
           best = r;
           bestDist = d;
         }
@@ -605,19 +633,20 @@
       b.setAttribute('data-action', 'pick');
       b.setAttribute('data-index', i);
       var name = document.createElement('span');
-      var key = fold(r.name);
+      var map = foldWithMap(r.name);
       var at = -1;
       var len = 0;
       for (var n = 0; n < names.length && at < 0; n++) {
-        at = matchAt(key, names[n]);
+        at = matchAt(map.key, names[n]);
         len = names[n].length;
       }
       if (at >= 0) {
-        name.appendChild(document.createTextNode(r.name.slice(0, at)));
+        var span = originalSpan(r.name, map, at, len);
+        name.appendChild(document.createTextNode(r.name.slice(0, span.start)));
         var bold = document.createElement('b');
-        bold.textContent = r.name.slice(at, at + len);
+        bold.textContent = r.name.slice(span.start, span.end);
         name.appendChild(bold);
-        name.appendChild(document.createTextNode(r.name.slice(at + len)));
+        name.appendChild(document.createTextNode(r.name.slice(span.end)));
       } else {
         name.textContent = r.name;
       }
