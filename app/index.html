@@ -80,25 +80,25 @@
         </div>
         <div class="nav-row setting mode-sun">
           <span class="label">Turn on</span>
-          <div class="focusable stepper" data-key="sunsetOffset" data-kind="offset" data-event="sunset" data-step="5" data-min="-240" data-max="240">
+          <div class="focusable stepper fit-column" data-key="sunsetOffset" data-kind="offset" data-event="sunset" data-step="5" data-min="-240" data-max="240">
             <span class="arrow" data-dir="-1">‹</span><span class="value"></span><span class="arrow" data-dir="1">›</span>
           </div>
         </div>
         <div class="nav-row setting mode-sun">
           <span class="label">Turn off</span>
-          <div class="focusable stepper" data-key="sunriseOffset" data-kind="offset" data-event="sunrise" data-step="5" data-min="-240" data-max="240">
+          <div class="focusable stepper fit-column" data-key="sunriseOffset" data-kind="offset" data-event="sunrise" data-step="5" data-min="-240" data-max="240">
             <span class="arrow" data-dir="-1">‹</span><span class="value"></span><span class="arrow" data-dir="1">›</span>
           </div>
         </div>
         <div class="nav-row setting mode-manual">
           <span class="label">Turn on at</span>
-          <div class="focusable stepper" data-key="manualStart" data-kind="time" data-step="15">
+          <div class="focusable stepper fit-column" data-key="manualStart" data-kind="time" data-step="15">
             <span class="arrow" data-dir="-1">‹</span><span class="value"></span><span class="arrow" data-dir="1">›</span>
           </div>
         </div>
         <div class="nav-row setting mode-manual">
           <span class="label">Turn off at</span>
-          <div class="focusable stepper" data-key="manualEnd" data-kind="time" data-step="15">
+          <div class="focusable stepper fit-column" data-key="manualEnd" data-kind="time" data-step="15">
             <span class="arrow" data-dir="-1">‹</span><span class="value"></span><span class="arrow" data-dir="1">›</span>
           </div>
         </div>
@@ -112,16 +112,18 @@
         </div>
         <div class="nav-row setting loc-tv">
           <span class="label">From timezone</span>
-          <div class="value-stack">
+          <div class="value-stack fit-column">
             <div id="tzLocationName" class="value-text">—</div>
             <div id="tzLocationDetail" class="detail"></div>
           </div>
         </div>
         <div class="nav-row setting coords loc-manual">
           <span class="label">Coordinates</span>
-          <input class="focusable input" id="lat" type="text" placeholder="Latitude" maxlength="12">
-          <input class="focusable input" id="lon" type="text" placeholder="Longitude" maxlength="12">
-          <button class="focusable btn" data-action="save-coords">Use</button>
+          <div style="display: flex">
+            <input class="focusable input" id="lat" type="text" placeholder="Latitude" maxlength="12">
+            <input class="focusable input" id="lon" type="text" placeholder="Longitude" maxlength="12">
+            <button class="focusable btn" data-action="save-coords">Use</button>
+          </div>
         </div>
 
         <h2>System</h2>

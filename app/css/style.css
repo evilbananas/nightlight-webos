@@ -48,7 +48,16 @@ main {
   -webkit-flex-direction: column; flex-direction: column;
   width: 36%; margin-right: 2rem; overflow: hidden;
 }
-.settings-card { -webkit-flex: 1; flex: 1; overflow: hidden; position: relative; }
+/* Two columns: labels, then controls. The control column is as wide as its widest control (the
+   Mode switch), and steppers and other wide controls stretch to it. Each .setting row is a
+   subgrid instead of display: contents because nav.js needs rows to have an offsetParent. */
+.settings-card {
+  -webkit-flex: 1; flex: 1; overflow: hidden; position: relative;
+  display: grid;
+  grid-template-columns: 13rem max-content;
+  -webkit-align-content: start; align-content: start;
+}
+.settings-card > h2, .settings-card > .loading-text { grid-column: 1 / -1; }
 .settings-card.loading > * { display: none; }
 .loading-text { display: none; margin: 0; font-size: 1.3rem; color: #a99fbd; }
 .settings-card.loading > .loading-text { display: block; }
@@ -108,14 +117,19 @@ h2:first-child, .loading-text + h2 { margin-top: 0; }
 .setting + h2 { border-top: 1px solid rgba(255, 255, 255, 0.08); padding-top: 1rem; }
 
 .setting {
-  display: -webkit-flex; display: flex;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   -webkit-align-items: center; align-items: center;
   min-height: 3.1rem;
   margin-bottom: 0.3rem;
 }
-.setting .label { width: 13rem; font-size: 1.35rem; -webkit-flex-shrink: 0; flex-shrink: 0; }
-.value-text { font-size: 1.25rem; margin-right: 1.2rem; color: #d6cfe4; }
-.value-stack { min-width: 0; }
+.setting .label { font-size: 1.35rem; }
+/* Short switches keep their own width; steppers stretch to the column. */
+.setting .seg { justify-self: start; }
+/* Never widens the column: takes its width and wraps or cuts off inside it. */
+.fit-column { width: 0; min-width: 100%; }
+.value-text { font-size: 1.25rem; color: #d6cfe4; }
 
 .buttons { display: -webkit-flex; display: flex; }
 .buttons .btn { -webkit-flex: 1; flex: 1; }
@@ -164,7 +178,6 @@ h2:first-child, .loading-text + h2 { margin-top: 0; }
   display: -webkit-flex; display: flex;
   -webkit-align-items: center; align-items: center;
   background: rgba(255, 255, 255, 0.06);
-  min-width: 22rem;
 }
 .stepper .arrow { font-size: 2rem; padding: 0.1rem 1rem 0.3rem; color: #ffb347; cursor: pointer; }
 .stepper .value { -webkit-flex: 1; flex: 1; text-align: center; font-size: 1.3rem; }
