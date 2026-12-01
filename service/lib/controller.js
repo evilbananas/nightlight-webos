@@ -61,7 +61,7 @@ function Controller(opts) {
   this.tvState = null;
 }
 
-/** Looks up a name for the manual coordinates in the background and saves it. */
+/** Looks up a name for coordinates saved without one, in the background, and saves it. */
 Controller.prototype.labelLocation = function () {
   var self = this;
   var loc = this.config.location;
@@ -174,7 +174,9 @@ Controller.prototype.updateConfig = function (patch) {
   }
   var err = schedule.validateConfig(next);
   if (err) return err;
-  if (patch && patch.location) next.location.label = null;
+  // A place picked from search arrives with its name. Bare coordinates get named in the background.
+  var newLocation = !!(patch && patch.location);
+  if (newLocation && !(typeof patch.location.label === 'string' && patch.location.label)) next.location.label = null;
   if (this.store) {
     try {
       this.store.save(next);
@@ -184,7 +186,7 @@ Controller.prototype.updateConfig = function (patch) {
     }
   }
   this.config = next;
-  if (patch && patch.location) this.labelLocation();
+  if (newLocation && next.location.label === null) this.labelLocation();
   // Force re-applying the schedule with the new settings.
   this.lastDesired = null;
   this.tick();

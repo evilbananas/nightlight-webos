@@ -242,7 +242,8 @@ test('places: nearest town, a city over its own districts, across the antimeridi
 });
 
 test('controller names manual coordinates when they are saved, and ones saved before naming existed', () => {
-  const nameLocation = (lat, lon, cb) => cb(null, `${lat}/${lon}`);
+  let lookups = 0;
+  const nameLocation = (lat, lon, cb) => { lookups++; cb(null, `${lat}/${lon}`); };
   let saved = { locationSource: 'manual', location: { latitude: 48.86, longitude: 2.34, label: null } };
   const c = new Controller({
     nameLocation,
@@ -251,10 +252,66 @@ test('controller names manual coordinates when they are saved, and ones saved be
   });
   assert.strictEqual(c.config.location.label, '48.86/2.34');
   assert.strictEqual(saved.location.label, '48.86/2.34');
-  assert.strictEqual(c.updateConfig({ location: { latitude: 51.5, longitude: -0.12, label: 'stale' } }), null);
+  assert.strictEqual(c.updateConfig({ location: { latitude: 51.5, longitude: -0.12 } }), null);
   assert.strictEqual(saved.location.label, '51.5/-0.12');
   assert.strictEqual(c.updateConfig({ mode: 'manual' }), null);
   assert.strictEqual(saved.location.label, '51.5/-0.12');
+  assert.strictEqual(lookups, 2);
+});
+
+test('controller keeps the name of a place picked from search instead of looking one up', () => {
+  let lookups = 0;
+  const nameLocation = (lat, lon, cb) => { lookups++; cb(null, 'Portland, US'); };
+  let saved = null;
+  const c = new Controller({
+    nameLocation,
+    store: { load: () => saved, save: (d) => { saved = d; } },
+    luna: { call: (uri, params, cb) => cb(null, {}) }
+  });
+  const beaverton = { latitude: 45.487, longitude: -122.804, label: 'Beaverton, US' };
+  assert.strictEqual(c.updateConfig({ locationSource: 'manual', location: beaverton }), null);
+  assert.strictEqual(saved.location.label, 'Beaverton, US');
+  assert.strictEqual(c.status().location.label, 'Beaverton, US');
+  assert.strictEqual(lookups, 0);
+});
+
+const PLACES = 'Portland\tUS\t45.523\t-122.676\t652503\nPortland\tUS\t43.661\t-70.255\t66881\n' +
+  'Portlaoise\tIE\t53.034\t-7.299\t22050\nSaint-Jean-sur-Richelieu\tCA\t45.307\t-73.263\t95114\n' +
+  'Zürich\tCH\t47.367\t8.550\t341730\nJeannette\tUS\t40.328\t-79.615\t9654\nPortland\tAU\t-38.343\t141.604\t10900\n';
+
+test('places search: name prefix before a later word, biggest first, accents and case ignored', () => {
+  const index = places.buildIndex(PLACES);
+  const portl = places.searchIn(index, 'portl', 8).map((p) => p.label);
+  assert.deepStrictEqual(portl, ['Portland, US', 'Portland, US', 'Portlaoise, IE', 'Portland, AU']);
+  assert.deepStrictEqual(places.searchIn(index, 'JEAN', 8).map((p) => p.name), ['Jeannette', 'Saint-Jean-sur-Richelieu']);
+  assert.strictEqual(places.searchIn(index, 'zurich', 8)[0].label, 'Zürich, CH');
+  assert.deepStrictEqual(places.searchIn(index, 'zurich', 8)[0], {
+    name: 'Zürich', country: 'CH', latitude: 47.367, longitude: 8.55, population: 341730, label: 'Zürich, CH'
+  });
+  assert.strictEqual(places.searchIn(index, 'portland', 2).length, 2);
+  assert.deepStrictEqual(places.searchIn(index, '  ', 8), []);
+  assert.deepStrictEqual(places.searchIn(index, 'land', 8), []);
+});
+
+test('places search: "name, country" filters by country code', () => {
+  const index = places.buildIndex(PLACES);
+  assert.deepStrictEqual(places.searchIn(index, 'portland, au', 8).map((p) => p.label), ['Portland, AU']);
+  assert.deepStrictEqual(places.searchIn(index, 'portland,', 8).length, 3);
+});
+
+test('places search: reads the gzipped file once for searches made while it loads', (t, done) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nightlight-places-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'places.tsv.gz');
+  fs.writeFileSync(file, require('zlib').gzipSync(PLACES));
+  let left = 2;
+  const check = (expected) => (err, results) => {
+    assert.ifError(err);
+    assert.strictEqual(results[0].label, expected);
+    if (--left === 0) done();
+  };
+  places.search('zur', 8, check('Zürich, CH'), file);
+  places.search('saint', 8, check('Saint-Jean-sur-Richelieu, CA'), file);
 });
 
 test('controller remembers when no place is nearby, and drops a name looked up for old coordinates', () => {
