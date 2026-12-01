@@ -518,8 +518,7 @@
       list.appendChild(row);
     });
     $('searchMessage').textContent = error
-      || (!searchQuery ? 'Type the name of a town or city. Add a comma and a country code to narrow it down, e.g. Portland, US.'
-        : results.length ? '' : 'No places match “' + searchQuery + '”');
+      || (searchQuery && !results.length ? 'No places match “' + searchQuery + '”' : '');
     showPreview(results[0] || null);
   }
 
