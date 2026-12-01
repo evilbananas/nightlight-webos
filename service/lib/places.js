@@ -164,18 +164,60 @@ function matchRank(key, q) {
 }
 
 /**
- * Splits "Portland, US" into a name and a country code prefix. Only up to two letters after the
- * last comma count as a code, so names with commas such as "Washington, D.C." still work.
+ * The ways to read a query as a name followed by where the place is. "rochester, in" is
+ * "rochester" in "in". Without a comma, "rochester new york" is tried as "rochester" in
+ * "new york" and "rochester new" in "york". The whole query is also always tried as a name,
+ * so names with commas or several words, such as "Misato, Saitama" or "New York City", still work.
  */
 function parseQuery(query) {
   var text = fold(query).trim();
-  var m = /^(.*),\s*([a-z]{0,2})$/.exec(text);
-  return { full: text, name: m ? m[1].trim() : '', country: m ? m[2].toUpperCase() : '' };
+  var splits = [];
+  var comma = text.lastIndexOf(',');
+  if (comma >= 0) {
+    splits.push({ name: text.slice(0, comma).trim(), area: text.slice(comma + 1).trim() });
+  } else {
+    var words = text.split(/\s+/);
+    for (var i = words.length - 1; i >= 1; i--) {
+      splits.push({ name: words.slice(0, i).join(' '), area: words.slice(i).join(' ') });
+    }
+  }
+  return { full: text, splits: splits.filter(function (s) { return s.name; }) };
+}
+
+var countryNames = {};
+var regionNames = null;
+try {
+  regionNames = new Intl.DisplayNames(['en'], { type: 'region' });
+} catch (e) { /* country names can't be matched, codes still can */ }
+
+/** Folded English name of a country code, e.g. "us" -> "united states". */
+function countryName(cc) {
+  if (!(cc in countryNames)) {
+    var name = '';
+    try {
+      name = regionNames ? fold(regionNames.of(cc) || '') : '';
+    } catch (e) { /* unknown code */ }
+    countryNames[cc] = name;
+  }
+  return countryNames[cc];
+}
+
+/**
+ * True when `area` (folded) starts the place's region or region code ("mn" for Minnesota), a
+ * word of its region, its country code, or its country's name. An empty area matches any place.
+ */
+function areaMatches(c, area) {
+  if (!area) return true;
+  if (area.length <= 2 && c[1].toLowerCase().lastIndexOf(area, 0) === 0) return true;
+  if (c[6] && c[6].toLowerCase().lastIndexOf(area, 0) === 0) return true;
+  if (c[5] && matchRank(fold(c[5]), area) >= 0) return true;
+  return matchRank(countryName(c[1]), area) >= 0;
 }
 
 /**
  * Finds places whose name starts with the query, then places with a later word that does,
- * biggest first within each group. "Name, CC" also filters by country code.
+ * then places whose name starts the query and whose region or country is the rest of it
+ * ("rochester in", "portland, oregon", "paris texas"), biggest first within each group.
  * Returns up to `limit` of { name, region, country, latitude, longitude, population, label }.
  */
 function searchIn(index, query, limit) {
@@ -186,12 +228,11 @@ function searchIn(index, query, limit) {
     var key = index.keys[i];
     var rank = matchRank(key, p.full);
     var c = null;
-    if (rank < 0 && p.name) {
-      // "Name, CC": the name matches and the country code starts with CC.
-      rank = matchRank(key, p.name);
-      if (rank < 0) continue;
-      c = index.rows[i].split('\t');
-      if (c[1].lastIndexOf(p.country, 0) !== 0) continue;
+    for (var s = 0; rank < 0 && s < p.splits.length; s++) {
+      var r = matchRank(key, p.splits[s].name);
+      if (r < 0) continue;
+      c = c || index.rows[i].split('\t');
+      if (areaMatches(c, p.splits[s].area)) rank = 2 + r;
     }
     if (rank < 0) continue;
     c = c || index.rows[i].split('\t');

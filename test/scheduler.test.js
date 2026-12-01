@@ -351,6 +351,30 @@ test('places search: "name, country" filters by country code', () => {
   assert.deepStrictEqual(places.searchIn(index, 'portland,', 8).length, 3);
 });
 
+test('places search: name followed by a region, region code or country, with or without a comma', () => {
+  const index = places.buildIndex([
+    ['Rochester', 'US', '43.155', '-77.616', '209802', 'New York', 'NY'],
+    ['Rochester', 'US', '44.022', '-92.470', '112225', 'Minnesota', 'MN'],
+    ['Rochester', 'US', '41.065', '-86.216', '6065', 'Indiana', 'IN'],
+    ['Rochester', 'GB', '51.388', '0.505', '28671', 'England', 'ENG'],
+    ['Rochester', 'AU', '-36.364', '144.701', '2971', 'Victoria', ''],
+    ['New York City', 'US', '40.714', '-74.006', '8804190', 'New York', 'NY'],
+    ['Newyork', 'XX', '0', '0', '1', 'York', '']
+  ].map((c) => c.join(String.fromCharCode(9))).join(String.fromCharCode(10)));
+  const where = (q) => places.searchIn(index, q, 8).map((p) => p.region);
+  assert.deepStrictEqual(where('rochester in'), ['Indiana']);
+  assert.deepStrictEqual(where('rochester, in'), ['Indiana']);
+  assert.deepStrictEqual(where('rochester mn'), ['Minnesota']);
+  assert.deepStrictEqual(where('rochester minnesota'), ['Minnesota']);
+  assert.deepStrictEqual(where('rochester new york'), ['New York']);
+  assert.deepStrictEqual(where('rochester eng'), ['England']);
+  assert.deepStrictEqual(where('rochester australia'), ['Victoria']);
+  assert.deepStrictEqual(where('rochester, gb'), ['England']);
+  // A whole-name match comes before a name-plus-region match.
+  assert.deepStrictEqual(places.searchIn(index, 'new york', 8).map((p) => p.name), ['New York City', 'Newyork']);
+  assert.deepStrictEqual(where('rochester xyz'), []);
+});
+
 test('places search: names with commas, and letters the folding keeps are not word breaks', () => {
   const index = places.buildIndex('Washington, D.C.\tUS\t38.895\t-77.036\t689545\n' +
     'Østerbro\tDK\t55.707\t12.573\t75000\nŁódź\tPL\t51.759\t19.456\t768755\n\'s-Hertogenbosch\tNL\t51.699\t5.304\t152000\n');

@@ -504,11 +504,21 @@
 
   var WORD_SEPARATOR = /[\s\-'’.,()\/]/;
 
-  /** The texts the service tries to match: the whole query, then the name before ", CC". */
+  /**
+   * The texts the service tries as names, in its order (parseQuery in service/lib/places.js): the
+   * whole query, then the part before the last comma, or else the query without its last words.
+   */
   function queryNames(query) {
     var text = fold(query).trim();
-    var m = /^(.*),\s*([a-z]{0,2})$/.exec(text);
-    return m && m[1].trim() ? [text, m[1].trim()] : [text];
+    var names = [text];
+    var comma = text.lastIndexOf(',');
+    if (comma >= 0) {
+      names.push(text.slice(0, comma).trim());
+    } else {
+      var words = text.split(/\s+/);
+      for (var i = words.length - 1; i >= 1; i--) names.push(words.slice(0, i).join(' '));
+    }
+    return names.filter(function (n) { return n; });
   }
 
   /** Where `q` starts the folded name `key` or a later word in it, or -1. */
