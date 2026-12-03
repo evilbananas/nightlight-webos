@@ -14,6 +14,7 @@
     "preversion": "npm test",
     "version": "node tools/set-version.js && git add app/appinfo.json service/package.json",
     "postversion": "git push --follow-tags",
+    "release": "node tools/release.js",
     "deploy": "node -e \"const a = require('./app/appinfo.json'); require('child_process').execSync('ares-install dist/' + a.id + '_' + a.version + '_all.ipk', { stdio: 'inherit' })\"",
     "launch": "ares-launch org.nightlightwebos.app"
   },
