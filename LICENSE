@@ -19,3 +19,9 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+
+service/data/places.tsv.gz is built from GeoNames data (https://www.geonames.org/), which is licensed under
+the Creative Commons Attribution 4.0 License (https://creativecommons.org/licenses/by/4.0/). The MIT License
+above doesn't cover it. The file keeps only some of the GeoNames columns, and drops city districts.

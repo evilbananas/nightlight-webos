@@ -15,9 +15,11 @@ before you spend time on the code.
 ## Project layout
 
 - `app/` is the web app shown on the TV.
-- `service/` is the background service that switches Eye Comfort Mode on schedule.
-- `test/` has the tests for the scheduling code, run with Node's built-in test runner.
-- `tools/` has scripts for versioning and the Homebrew Channel repo, plus `icon.svg`, the source for
+- `service/` is the background service that switches Eye Comfort Mode on schedule. `service/data/places.tsv.gz` is
+  the list of places the search uses. It's generated, so don't edit it by hand (see
+  [Updating the places list](#updating-the-places-list)).
+- `test/` has the tests for the scheduling code and the place search, run with Node's built-in test runner.
+- `tools/` has scripts for versioning, the Homebrew Channel repo and the places list, plus `icon.svg`, the source for
   `app/icon.png` (80x80) and `app/largeIcon.png` (130x130).
 
 ## Setup
@@ -52,6 +54,19 @@ npm run package   # builds dist/org.nightlightwebos.app_<version>_all.ipk
 npm run deploy    # installs the .ipk for the current version on the TV
 npm run launch    # opens the app on the TV
 ```
+
+## Updating the places list
+
+`service/data/places.tsv.gz` comes from two [GeoNames](https://download.geonames.org/export/dump/) files:
+`cities500.zip` (every place with 500 or more people) and `admin1CodesASCII.txt` (the names of states and regions).
+Download both, unzip `cities500.zip`, then run:
+
+```sh
+node tools/make-places.js cities500.txt admin1CodesASCII.txt
+```
+
+This rewrites `service/data/places.tsv.gz`. Commit it along with any change to `tools/make-places.js`. GeoNames data
+is CC BY 4.0, so keep the credit in the README and LICENSE.
 
 ## Releasing
 
