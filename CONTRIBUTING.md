@@ -78,7 +78,7 @@ npm version <x.y.z>
 
 You can also use `npm version patch`, `minor` or `major` to bump from the current version. The command:
 
-1. Runs the tests and stops if any fail.
+1. Stops if `PRERELEASE` in `app/js/app.js` isn't empty, then runs the tests and stops if any fail.
 2. Sets the version in `package.json`, `package-lock.json`, `app/appinfo.json` and `service/package.json`.
 3. Commits the change as `Bump version to v<x.y.z>` and creates the tag `v<x.y.z>`.
 4. Pushes the commit and the tag to GitHub.

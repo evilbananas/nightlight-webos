@@ -39,11 +39,8 @@ for (const [file, v] of Object.entries(versions)) {
   if (v !== version) fail(`${file} has version ${v}, but package.json has ${version}. Run node tools/set-version.js ${version}`);
 }
 
-// The app shows this after the version, so a release with it set would show e.g. "v0.3.0-beta".
-const appJs = fs.readFileSync(path.join(root, 'app/js/app.js'), 'utf8');
-const prerelease = appJs.match(/var PRERELEASE = '([^']*)'/);
-if (!prerelease) fail("couldn't find PRERELEASE in app/js/app.js");
-if (prerelease[1]) fail(`PRERELEASE in app/js/app.js is '${prerelease[1]}'. Set it to '' for a release`);
+const prereleaseError = require('./check-prerelease').prereleaseError();
+if (prereleaseError) fail(prereleaseError);
 
 const branch = git('rev-parse', '--abbrev-ref', 'HEAD');
 if (branch !== 'main') fail(`on branch ${branch}. Releases are tagged on main`);
