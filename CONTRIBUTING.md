@@ -83,6 +83,20 @@ You can also use `npm version patch`, `minor` or `major` to bump from the curren
 3. Commits the change as `Bump version to v<x.y.z>` and creates the tag `v<x.y.z>`.
 4. Pushes the commit and the tag to GitHub.
 
+If the version was already set, for example with `node tools/set-version.js` on a branch before it was merged,
+`npm version` stops with "Version not changed". Tag the release from `main` instead:
+
+```sh
+git checkout main
+git pull
+npm run release
+```
+
+`npm run release` stops without tagging if you aren't on an up-to-date `main` with everything committed, if the
+version files don't all match, if `PRERELEASE` in `app/js/app.js` isn't empty, or if the tag already exists.
+Otherwise it runs the tests, creates the tag `v<x.y.z>` and pushes it. Add `-- --dry-run` to run the checks and tests
+without tagging.
+
 The tag starts the [release workflow](.github/workflows/release.yml), which:
 
 - checks that the tag matches the version in `app/appinfo.json`
