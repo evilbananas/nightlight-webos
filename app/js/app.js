@@ -9,7 +9,7 @@
   var SAVE_DELAY_MS = 600;
   // Shown after the version, e.g. 'beta' gives "v0.3.0-beta". webOS only allows x.y.z as the package version.
   // Set to '' for a release.
-  var PRERELEASE = 'beta';
+  var PRERELEASE = '';
 
   var status = null;
   var draft = null; // config as shown in the UI, including unsaved edits
