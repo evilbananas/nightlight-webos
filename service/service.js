@@ -2,6 +2,7 @@
 var Service = require('webos-service');
 var Controller = require('./lib/controller');
 var Store = require('./lib/store');
+var KeepOffList = require('./lib/keepoff');
 var tzlocation = require('./lib/tzlocation');
 var places = require('./lib/places');
 var autostart = require('./lib/autostart');
@@ -30,6 +31,10 @@ var luna = {
   }
 };
 
+// Apps and inputs during which Eye Comfort Mode is kept off, edited by hand.
+var keepOffList = new KeepOffList(isRoot() ? Store.CONFIG_DIR : null, log);
+keepOffList.ensureFile();
+
 var controller = new Controller({
   luna: luna,
   // Without root the service runs in a jail with its own empty /home/root, which would
@@ -37,6 +42,7 @@ var controller = new Controller({
   store: new Store(isRoot() ? Store.CONFIG_DIR : null),
   resolveTimezone: function (tz) { return tzlocation.resolve(tz); },
   nameLocation: function (lat, lon, name, cb) { places.describe(lat, lon, name, cb); },
+  isKeptOff: function (appId) { return keepOffList.has(appId); },
   log: log
 });
 
@@ -73,6 +79,24 @@ clockSub.on('response', function (msg) {
   var p = msg.payload || {};
   if (p.returnValue !== false) controller.setClock(p.offset, p.timezone);
 });
+
+// TV inputs show up here as apps too (com.webos.app.hdmi1 and so on). The subscription ends if the
+// application manager restarts, so it's renewed after a short wait.
+function watchForegroundApp() {
+  var sub = service.subscribe('luna://com.webos.applicationManager/getForegroundAppInfo', { subscribe: true });
+  sub.on('response', function (msg) {
+    var p = msg.payload || {};
+    if (p.returnValue !== false) controller.setForegroundApp(p.appId);
+  });
+  var renewing = false;
+  sub.on('cancel', function () {
+    if (renewing) return;
+    renewing = true;
+    setTimeout(watchForegroundApp, 5000);
+  });
+}
+// Without root the call is denied, and there's no saved keep-off list to apply anyway.
+if (isRoot()) watchForegroundApp();
 
 service.register('start', function (message) {
   message.respond({ returnValue: true, running: true, elevated: isRoot() });

@@ -34,16 +34,19 @@ function pickKnown(src) {
  *  - store.load() -> object|null, store.save(object)
  *  - resolveTimezone(tzId) -> {latitude, longitude, label} | null
  *  - nameLocation(latitude, longitude, knownName|null, cb(err, { label, region }|null)), async; see places.describe
+ *  - isKeptOff(appId) -> true when the setting should be off while that app (or input) is in front
  *
  * The schedule is edge-triggered: the TV setting is only written when the desired
  * state changes (or on startup / config change), so a manual change made in the
- * TV's own menu is respected until the next scheduled transition.
+ * TV's own menu is respected until the next scheduled transition. While a kept-off app is in front the
+ * desired state is off, so switching to it turns the setting off and switching away applies the schedule again.
  */
 function Controller(opts) {
   this.luna = opts.luna;
   this.store = opts.store;
   this.resolveTimezone = opts.resolveTimezone;
   this.nameLocation = opts.nameLocation || function (lat, lon, name, cb) { cb(null, null); };
+  this.isKeptOff = opts.isKeptOff || function () { return false; };
   this.now = opts.now || Date.now;
   this.log = opts.log || function () {};
   // Without the saved config we'd schedule with defaults, so stay idle until restarted with access.
@@ -59,6 +62,9 @@ function Controller(opts) {
   this.lastEval = null;
   this.lastApply = null;
   this.tvState = null;
+  this.foregroundApp = null;
+  this.lastKeptOff = false;
+  this.beforeKeepOff = null; // { on, scheduled } from just before a kept-off app came to the front
 }
 
 /** A label of '' means no town was found nearby, so there's no region to find either. */
@@ -149,6 +155,14 @@ Controller.prototype.nameTimezoneRegion = function (tz) {
   });
 };
 
+/** Called with the app (or input) in front; empty IDs, sent between one app and the next, are skipped. */
+Controller.prototype.setForegroundApp = function (appId) {
+  if (typeof appId !== 'string' || !appId || appId === this.foregroundApp) return;
+  this.foregroundApp = appId;
+  // Turns the setting off for a kept-off app, or back to the schedule after one.
+  this.tick();
+};
+
 /** Coordinates used for sunrise/sunset, or null. */
 Controller.prototype.effectiveLocation = function () {
   if (this.config.locationSource === 'manual') return this.config.location;
@@ -166,6 +180,8 @@ Controller.prototype.tick = function () {
   if (!this.configAvailable || !this.config.enabled) {
     this.lastEval = null;
     this.lastDesired = null;
+    this.lastKeptOff = false;
+    this.beforeKeepOff = null;
     return;
   }
   var loc = this.effectiveLocation();
@@ -173,9 +189,47 @@ Controller.prototype.tick = function () {
   if (!ev.ok && this.config.mode === 'sun' && !loc) ev.error = this.locationError();
   this.lastEval = ev;
   if (!ev.ok) return;
-  if (ev.desired !== this.lastDesired) {
-    this.lastDesired = ev.desired;
-    this.apply(ev.desired, 'schedule');
+  var keptOff = this.isKeptOff(this.foregroundApp);
+  if (keptOff && !this.lastKeptOff) return this.enterKeepOff(ev.desired);
+  if (!keptOff && this.lastKeptOff) return this.leaveKeepOff(ev.desired);
+  var desired = keptOff ? false : ev.desired;
+  if (desired !== this.lastDesired) {
+    this.lastDesired = desired;
+    this.apply(desired, keptOff ? 'keep-off' : 'schedule');
+  }
+};
+
+/**
+ * Turns the setting off for a kept-off app, after reading what it was so leaving can put it back.
+ * The TV is asked because a change made in its own menu isn't known otherwise.
+ */
+Controller.prototype.enterKeepOff = function (scheduled) {
+  var self = this;
+  this.log(this.foregroundApp + ' is in the keep-off list');
+  this.lastKeptOff = true;
+  this.lastDesired = false;
+  this.beforeKeepOff = null;
+  this.refreshTvState(function (err, on) {
+    // Another app came to the front while the TV was answering.
+    if (!self.lastKeptOff) return;
+    self.beforeKeepOff = { on: err || on === null ? scheduled : on, scheduled: scheduled };
+    self.apply(false, 'keep-off');
+  });
+};
+
+/**
+ * Puts back the state from before the kept-off app, including a manual change, unless a scheduled
+ * change came due meanwhile, which then wins as it would over any manual change.
+ */
+Controller.prototype.leaveKeepOff = function (scheduled) {
+  var before = this.beforeKeepOff;
+  this.lastKeptOff = false;
+  this.beforeKeepOff = null;
+  this.lastDesired = scheduled;
+  if (before && before.scheduled === scheduled) {
+    this.apply(before.on, before.on === scheduled ? 'schedule' : 'manual');
+  } else {
+    this.apply(scheduled, 'schedule');
   }
 };
 
@@ -189,7 +243,7 @@ Controller.prototype.apply = function (on, reason, cb) {
     if (err) {
       self.log('Failed to set ' + SETTING_KEY + ': ' + err.message);
       // Retry on the next tick.
-      if (reason === 'schedule') self.lastDesired = null;
+      if (reason !== 'manual') self.lastDesired = null;
     } else {
       self.tvState = on;
     }
@@ -284,6 +338,10 @@ Controller.prototype.status = function () {
       tv: this.tvState,
       desired: this.lastDesired,
       lastApply: this.lastApply
+    },
+    foreground: {
+      appId: this.foregroundApp,
+      keptOff: this.isKeptOff(this.foregroundApp)
     },
     schedule: ev ? clone(ev) : { ok: false, error: this.config.enabled ? null : 'Scheduler is disabled' },
     location: {

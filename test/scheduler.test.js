@@ -9,6 +9,7 @@ const schedule = require('../service/lib/schedule');
 const Controller = require('../service/lib/controller');
 const tzlocation = require('../service/lib/tzlocation');
 const places = require('../service/lib/places');
+const KeepOffList = require('../service/lib/keepoff');
 
 const MIN = 60000;
 const near = (actual, expectedIso, toleranceMin = 3) => {
@@ -106,13 +107,14 @@ test('sun mode without location reports an error', () => {
   assert.strictEqual(r.ok, false);
 });
 
-function makeController(startIso, config, failFirst = false, resolveTimezone) {
+function makeController(startIso, config, failFirst = false, resolveTimezone, isKeptOff) {
   const calls = [];
   let now = Date.parse(startIso);
   let saved = config;
   const c = new Controller({
     now: () => now,
     resolveTimezone,
+    isKeptOff,
     store: { load: () => saved, save: (d) => { saved = d; } },
     luna: {
       call: (uri, params, cb) => {
@@ -159,6 +161,117 @@ test('controller retries after a failed write and re-applies on config change', 
   assert.strictEqual(c.updateConfig({ manualStart: '23:00' }), null);
   // Two failed attempts (clock sync + start), one successful retry, then the config change.
   assert.deepStrictEqual(setCalls(calls), ['on', 'on', 'on', 'off']);
+});
+
+test('controller turns the setting off while a kept-off app is in front', () => {
+  const keptOff = ['com.webos.app.hdmi1'];
+  const { c, calls, advance } = makeController('2024-01-10T22:00:00Z', { mode: 'manual', manualStart: '21:00', manualEnd: '07:00' },
+    false, undefined, (id) => keptOff.includes(id));
+  c.start();
+  c.setForegroundApp('com.webos.app.hdmi1');
+  assert.deepStrictEqual(setCalls(calls), ['on', 'off']);
+  assert.deepStrictEqual(c.status().foreground, { appId: 'com.webos.app.hdmi1', keptOff: true });
+  advance('2024-01-10T23:00:00Z');
+  assert.deepStrictEqual(setCalls(calls), ['on', 'off']);
+
+  // The empty ID sent between apps changes nothing; switching away applies the schedule again.
+  c.setForegroundApp('');
+  c.setForegroundApp('com.webos.app.hdmi2');
+  assert.deepStrictEqual(setCalls(calls), ['on', 'off', 'on']);
+
+  // Taking an input off the list applies the schedule at the next tick.
+  c.setForegroundApp('com.webos.app.hdmi1');
+  keptOff.length = 0;
+  advance('2024-01-10T23:00:30Z');
+  assert.deepStrictEqual(setCalls(calls), ['on', 'off', 'on', 'off', 'on']);
+});
+
+test('controller puts a manual change back after a kept-off app', () => {
+  const { c, calls } = makeController('2024-01-10T12:00:00Z', { mode: 'manual', manualStart: '21:00', manualEnd: '07:00' },
+    false, undefined, (id) => id === 'com.webos.app.hdmi1');
+  c.start();
+  c.apply(true, 'manual');
+  c.setForegroundApp('com.webos.app.hdmi1');
+  c.setForegroundApp('com.webos.app.hdmi2');
+  assert.deepStrictEqual(setCalls(calls), ['off', 'on', 'off', 'on']);
+  assert.strictEqual(c.lastApply.reason, 'manual');
+  assert.strictEqual(c.status().eyeComfort.desired, false);
+});
+
+test('controller applies a scheduled change that came due during a kept-off app', () => {
+  const { c, calls, advance } = makeController('2024-01-10T12:00:00Z', { mode: 'manual', manualStart: '21:00', manualEnd: '07:00' },
+    false, undefined, (id) => id === 'com.webos.app.hdmi1');
+  c.start();
+  c.apply(true, 'manual');
+  c.setForegroundApp('com.webos.app.hdmi1');
+  advance('2024-01-10T21:00:00Z');
+  assert.deepStrictEqual(setCalls(calls), ['off', 'on', 'off']);
+  c.setForegroundApp('com.webos.app.hdmi2');
+  assert.deepStrictEqual(setCalls(calls), ['off', 'on', 'off', 'on']);
+  assert.strictEqual(c.lastApply.reason, 'schedule');
+});
+
+test('controller reads the TV before a kept-off app and gives up if another app comes first', () => {
+  const sets = [];
+  let answerGet;
+  const c = new Controller({
+    now: () => Date.parse('2024-01-10T12:00:00Z'),
+    store: { load: () => ({ mode: 'manual', manualStart: '21:00', manualEnd: '07:00' }), save: () => {} },
+    isKeptOff: (id) => id === 'com.webos.app.hdmi1',
+    luna: {
+      call: (uri, params, cb) => {
+        if (uri.endsWith('/getSystemSettings')) answerGet = () => cb(null, { settings: { eyeComfortMode: 'on' } });
+        else { sets.push(params.settings.eyeComfortMode); cb(null, {}); }
+      }
+    }
+  });
+  c.setClock(0);
+  c.setForegroundApp('com.webos.app.hdmi1');
+  c.setForegroundApp('com.webos.app.hdmi2');
+  answerGet();
+  assert.deepStrictEqual(sets, ['off', 'off']);
+
+  // The TV's own state is put back, even one the service never wrote.
+  c.setForegroundApp('com.webos.app.hdmi1');
+  answerGet();
+  c.setForegroundApp('com.webos.app.hdmi2');
+  assert.deepStrictEqual(sets, ['off', 'off', 'off', 'on']);
+});
+
+test('controller retries turning the setting off for a kept-off app', () => {
+  const { c, calls, advance } = makeController('2024-01-10T22:00:00Z', { mode: 'manual', manualStart: '21:00', manualEnd: '07:00' },
+    false, undefined, (id) => id === 'com.webos.app.hdmi1');
+  c.start();
+  c.failNext = true;
+  c.setForegroundApp('com.webos.app.hdmi1');
+  c.failNext = false;
+  advance('2024-01-10T22:00:30Z');
+  assert.deepStrictEqual(setCalls(calls), ['on', 'off', 'off']);
+  assert.strictEqual(c.lastApply.ok, true);
+});
+
+test('keep-off list: creates an empty file, picks up edits, keeps the last good list', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nightlight-keepoff-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, KeepOffList.FILE_NAME);
+  const list = new KeepOffList(dir);
+  assert.deepStrictEqual(list.list(), []);
+  list.ensureFile();
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { apps: [] });
+
+  fs.writeFileSync(file, JSON.stringify({ apps: [' com.webos.app.hdmi1 ', 3, '', '   '] }));
+  fs.utimesSync(file, new Date(), new Date(Date.now() + 1000));
+  assert.deepStrictEqual(list.list(), ['com.webos.app.hdmi1']);
+  assert.ok(list.has('com.webos.app.hdmi1'));
+  assert.ok(!list.has('com.webos.app.hdmi2'));
+  assert.ok(!list.has(null));
+
+  fs.writeFileSync(file, '{ "apps": [');
+  fs.utimesSync(file, new Date(), new Date(Date.now() + 2000));
+  assert.ok(list.has('com.webos.app.hdmi1'));
+  assert.throws(() => KeepOffList.parse('["com.webos.app.hdmi1"]'), /apps/);
+
+  assert.deepStrictEqual(new KeepOffList(null).list(), []);
 });
 
 test('controller drops unknown config keys when loading and saving', () => {
