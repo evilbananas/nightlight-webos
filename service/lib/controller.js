@@ -35,6 +35,8 @@ function pickKnown(src) {
  *  - resolveTimezone(tzId) -> {latitude, longitude, label} | null
  *  - nameLocation(latitude, longitude, knownName|null, cb(err, { label, region }|null)), async; see places.describe
  *  - notify(message), optional: shows a message on the TV when the scheduler changes the setting
+ *  - setTimer(fn, ms) -> handle, clearTimer(handle), optional: when given, each tick sets a timer for the next
+ *    one, at the next scheduled change or after maxTickMs, whichever comes first
  *
  * The schedule is edge-triggered: the TV setting is only written when the desired
  * state changes (or on startup / config change), so a manual change made in the
@@ -49,6 +51,10 @@ function Controller(opts) {
   this.notify = opts.notify || null;
   this.now = opts.now || Date.now;
   this.log = opts.log || function () {};
+  this.setTimer = opts.setTimer || null;
+  this.clearTimer = opts.clearTimer || null;
+  this.maxTickMs = opts.maxTickMs || 30000;
+  this.timer = null;
   // Without the saved config we'd schedule with defaults, so stay idle until restarted with access.
   this.configAvailable = !(this.store && this.store.available && !this.store.available());
   this.config = assign(clone(schedule.DEFAULT_CONFIG), pickKnown(this.store && this.store.load()));
@@ -187,6 +193,36 @@ Controller.prototype.locationError = function () {
  * announced on the TV.
  */
 Controller.prototype.tick = function (quiet) {
+  this.evaluate(quiet);
+  this.scheduleTick();
+};
+
+/**
+ * Sets the timer for the next tick. It's aimed just past the next scheduled change, so the setting
+ * changes on time instead of at the next periodic check. The periodic check stays as a fallback for
+ * clock changes, a failed write and the TV waking from standby, which the timer can't see coming.
+ */
+Controller.prototype.scheduleTick = function () {
+  if (!this.setTimer) return;
+  var self = this;
+  if (this.timer !== null) this.clearTimer(this.timer);
+  var delay = this.nextTickDelay();
+  this.timer = this.setTimer(function () {
+    self.timer = null;
+    self.tick();
+  }, delay);
+};
+
+/** Milliseconds until the next tick: just after the next scheduled change, but no later than maxTickMs. */
+Controller.prototype.nextTickDelay = function () {
+  var next = this.lastEval && this.lastEval.ok && this.lastEval.next;
+  if (!next) return this.maxTickMs;
+  // Node timers can fire a millisecond early; the event only counts once its time has passed.
+  var delay = next.at - this.now() + 50;
+  return Math.max(50, Math.min(this.maxTickMs, delay));
+};
+
+Controller.prototype.evaluate = function (quiet) {
   if (!this.configAvailable || !this.config.enabled) {
     this.lastEval = null;
     this.lastDesired = null;

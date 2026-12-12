@@ -8,6 +8,7 @@ var autostart = require('./lib/autostart');
 var pkg = require('./package.json');
 
 var SERVICE_ID = pkg.name;
+// Longest wait between schedule checks. Changes are timed exactly; this is only a fallback.
 var TICK_MS = 30000;
 var TOAST_URI = 'luna://com.webos.notification/createToast';
 // Also in app/appinfo.json; the toast shows this app's icon.
@@ -45,7 +46,10 @@ var controller = new Controller({
       if (err) log('Failed to show a notification: ' + err.message);
     });
   },
-  log: log
+  log: log,
+  setTimer: setTimeout,
+  clearTimer: clearTimeout,
+  maxTickMs: TICK_MS
 });
 
 function syncAutostart() {
@@ -148,4 +152,3 @@ service.register('restart', function (message) {
 log('Starting v' + pkg.version + (isRoot() ? ' (root)' : ' (not elevated)'));
 syncAutostart();
 controller.start();
-setInterval(function () { controller.tick(); }, TICK_MS);

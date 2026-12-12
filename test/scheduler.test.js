@@ -675,3 +675,30 @@ test('timezone location: reads zone.tab first, then zone1970.tab, skipping missi
   assert.strictEqual(tzlocation.resolve('America/New_York', files).label, 'New York, US');
   assert.strictEqual(tzlocation.resolve('Etc/UTC', files), null);
 });
+
+test('controller times the next tick to the next scheduled change', () => {
+  let now = Date.parse('2024-01-10T20:59:40Z');
+  const timers = [];
+  const calls = [];
+  const c = new Controller({
+    now: () => now,
+    store: { load: () => ({ mode: 'manual', manualStart: '21:00', manualEnd: '07:00' }), save: () => {} },
+    luna: { call: (uri, params, cb) => { calls.push({ uri, params }); cb(null, {}); } },
+    setTimer: (fn, ms) => { const t = { fn, ms, cleared: false }; timers.push(t); return t; },
+    clearTimer: (t) => { t.cleared = true; },
+    maxTickMs: 30000
+  });
+  c.setClock(0);
+  const live = () => timers.filter((t) => !t.cleared);
+  assert.strictEqual(live().length, 1);
+  // 21:00 is 20 s away, so the timer is aimed just past it rather than 30 s out.
+  assert.strictEqual(live()[0].ms, 20050);
+  now += 20050;
+  const fired = live()[0];
+  fired.cleared = true;
+  fired.fn();
+  assert.deepStrictEqual(setCalls(calls), ['off', 'on']);
+  // The next change is hours away, so the fallback check takes over.
+  assert.strictEqual(live().length, 1);
+  assert.strictEqual(live()[0].ms, 30000);
+});
