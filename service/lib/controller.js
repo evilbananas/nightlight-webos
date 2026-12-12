@@ -34,7 +34,6 @@ function pickKnown(src) {
  *  - store.load() -> object|null, store.save(object)
  *  - resolveTimezone(tzId) -> {latitude, longitude, label} | null
  *  - nameLocation(latitude, longitude, knownName|null, cb(err, { label, region }|null)), async; see places.describe
- *  - isKeptOff(appId) -> true when the setting should be off while that app (or input) is in front
  *
  * The schedule is edge-triggered: the TV setting is only written when the desired
  * state changes (or on startup / config change), so a manual change made in the
@@ -46,7 +45,6 @@ function Controller(opts) {
   this.store = opts.store;
   this.resolveTimezone = opts.resolveTimezone;
   this.nameLocation = opts.nameLocation || function (lat, lon, name, cb) { cb(null, null); };
-  this.isKeptOff = opts.isKeptOff || function () { return false; };
   this.now = opts.now || Date.now;
   this.log = opts.log || function () {};
   // Without the saved config we'd schedule with defaults, so stay idle until restarted with access.
@@ -153,6 +151,12 @@ Controller.prototype.nameTimezoneRegion = function (tz) {
       }
     }
   });
+};
+
+/** True when Eye Comfort Mode is kept off while `appId` is in front (see keepOffApps in the config). */
+Controller.prototype.isKeptOff = function (appId) {
+  var apps = this.config.keepOffApps;
+  return !!appId && Array.isArray(apps) && apps.indexOf(appId) >= 0;
 };
 
 /** Called with the app (or input) in front; empty IDs, sent between one app and the next, are skipped. */
@@ -269,6 +273,11 @@ Controller.prototype.updateConfig = function (patch) {
   next.autostart = !!next.autostart;
   next.sunsetOffset = Number(next.sunsetOffset);
   next.sunriseOffset = Number(next.sunriseOffset);
+  if (Array.isArray(next.keepOffApps)) {
+    next.keepOffApps = next.keepOffApps
+      .map(function (a) { return typeof a === 'string' ? a.trim() : a; })
+      .filter(function (a, i, all) { return a !== '' && all.indexOf(a) === i; });
+  }
   if (next.location) {
     next.location = {
       latitude: Number(next.location.latitude),

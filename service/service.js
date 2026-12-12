@@ -2,7 +2,6 @@
 var Service = require('webos-service');
 var Controller = require('./lib/controller');
 var Store = require('./lib/store');
-var KeepOffList = require('./lib/keepoff');
 var tzlocation = require('./lib/tzlocation');
 var places = require('./lib/places');
 var autostart = require('./lib/autostart');
@@ -31,10 +30,6 @@ var luna = {
   }
 };
 
-// Apps and inputs during which Eye Comfort Mode is kept off, edited by hand.
-var keepOffList = new KeepOffList(isRoot() ? Store.CONFIG_DIR : null, log);
-keepOffList.ensureFile();
-
 var controller = new Controller({
   luna: luna,
   // Without root the service runs in a jail with its own empty /home/root, which would
@@ -42,7 +37,6 @@ var controller = new Controller({
   store: new Store(isRoot() ? Store.CONFIG_DIR : null),
   resolveTimezone: function (tz) { return tzlocation.resolve(tz); },
   nameLocation: function (lat, lon, name, cb) { places.describe(lat, lon, name, cb); },
-  isKeptOff: function (appId) { return keepOffList.has(appId); },
   log: log
 });
 

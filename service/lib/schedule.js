@@ -21,7 +21,9 @@ var DEFAULT_CONFIG = {
   // Region of the TV timezone's city, remembered so it isn't looked up in the places list at
   // every start: { timezone, region }.
   timezoneRegion: null,
-  autostart: true
+  autostart: true,
+  // App IDs during which Eye Comfort Mode is kept off. TV inputs are apps too: com.webos.app.hdmi1 and so on.
+  keepOffApps: []
 };
 
 function parseHHMM(value) {
@@ -71,6 +73,9 @@ function validateConfig(c) {
     var loc = c.location;
     if (!isNum(loc.latitude) || loc.latitude < -90 || loc.latitude > 90) return 'latitude must be between -90 and 90';
     if (!isNum(loc.longitude) || loc.longitude < -180 || loc.longitude > 180) return 'longitude must be between -180 and 180';
+  }
+  if (!Array.isArray(c.keepOffApps) || !c.keepOffApps.every(function (a) { return typeof a === 'string' && a; })) {
+    return 'keepOffApps must be a list of app IDs';
   }
   return null;
 }
