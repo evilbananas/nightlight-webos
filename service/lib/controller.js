@@ -34,6 +34,7 @@ function pickKnown(src) {
  *  - store.load() -> object|null, store.save(object)
  *  - resolveTimezone(tzId) -> {latitude, longitude, label} | null
  *  - nameLocation(latitude, longitude, knownName|null, cb(err, { label, region }|null)), async; see places.describe
+ *  - notify(message), optional: shows a message on the TV when the scheduler changes the setting
  *
  * The schedule is edge-triggered: the TV setting is only written when the desired
  * state changes (or on startup / config change), so a manual change made in the
@@ -45,6 +46,7 @@ function Controller(opts) {
   this.store = opts.store;
   this.resolveTimezone = opts.resolveTimezone;
   this.nameLocation = opts.nameLocation || function (lat, lon, name, cb) { cb(null, null); };
+  this.notify = opts.notify || null;
   this.now = opts.now || Date.now;
   this.log = opts.log || function () {};
   // Without the saved config we'd schedule with defaults, so stay idle until restarted with access.
@@ -180,7 +182,11 @@ Controller.prototype.locationError = function () {
   return 'Unknown location for TV timezone "' + this.timezone + '". Search for your place instead.';
 };
 
-Controller.prototype.tick = function () {
+/**
+ * `quiet` is set when the change comes from the user in the app (a config change), so it isn't
+ * announced on the TV.
+ */
+Controller.prototype.tick = function (quiet) {
   if (!this.configAvailable || !this.config.enabled) {
     this.lastEval = null;
     this.lastDesired = null;
@@ -194,12 +200,12 @@ Controller.prototype.tick = function () {
   this.lastEval = ev;
   if (!ev.ok) return;
   var keptOff = this.isKeptOff(this.foregroundApp);
-  if (keptOff && !this.lastKeptOff) return this.enterKeepOff(ev.desired);
-  if (!keptOff && this.lastKeptOff) return this.leaveKeepOff(ev.desired);
+  if (keptOff && !this.lastKeptOff) return this.enterKeepOff(ev.desired, quiet);
+  if (!keptOff && this.lastKeptOff) return this.leaveKeepOff(ev.desired, quiet);
   var desired = keptOff ? false : ev.desired;
   if (desired !== this.lastDesired) {
     this.lastDesired = desired;
-    this.apply(desired, keptOff ? 'keep-off' : 'schedule');
+    this.write(desired, keptOff ? 'keep-off' : 'schedule', !quiet);
   }
 };
 
@@ -207,7 +213,7 @@ Controller.prototype.tick = function () {
  * Turns the setting off for a kept-off app, after reading what it was so leaving can put it back.
  * The TV is asked because a change made in its own menu isn't known otherwise.
  */
-Controller.prototype.enterKeepOff = function (scheduled) {
+Controller.prototype.enterKeepOff = function (scheduled, quiet) {
   var self = this;
   this.log(this.foregroundApp + ' is in the keep-off list');
   this.lastKeptOff = true;
@@ -217,7 +223,7 @@ Controller.prototype.enterKeepOff = function (scheduled) {
     // Another app came to the front while the TV was answering.
     if (!self.lastKeptOff) return;
     self.beforeKeepOff = { on: err || on === null ? scheduled : on, scheduled: scheduled };
-    self.apply(false, 'keep-off');
+    self.write(false, 'keep-off', !quiet);
   });
 };
 
@@ -225,20 +231,31 @@ Controller.prototype.enterKeepOff = function (scheduled) {
  * Puts back the state from before the kept-off app, including a manual change, unless a scheduled
  * change came due meanwhile, which then wins as it would over any manual change.
  */
-Controller.prototype.leaveKeepOff = function (scheduled) {
+Controller.prototype.leaveKeepOff = function (scheduled, quiet) {
   var before = this.beforeKeepOff;
   this.lastKeptOff = false;
   this.beforeKeepOff = null;
   this.lastDesired = scheduled;
   if (before && before.scheduled === scheduled) {
-    this.apply(before.on, before.on === scheduled ? 'schedule' : 'manual');
+    this.write(before.on, before.on === scheduled ? 'schedule' : 'manual', !quiet);
   } else {
-    this.apply(scheduled, 'schedule');
+    this.write(scheduled, 'schedule', !quiet);
   }
 };
 
+/** Sets Eye Comfort Mode as asked from the app, without a message on the TV. */
 Controller.prototype.apply = function (on, reason, cb) {
+  this.write(on, reason, false, cb);
+};
+
+/**
+ * Sets Eye Comfort Mode. With `announce`, and notifications on in the config, a message is shown
+ * on the TV if the setting changed. Nothing is shown while the TV's state is unknown (at start),
+ * since the setting may already have been what the schedule wants.
+ */
+Controller.prototype.write = function (on, reason, announce, cb) {
   var self = this;
+  var before = this.tvState;
   var settings = {};
   settings[SETTING_KEY] = on ? 'on' : 'off';
   this.log('Setting ' + SETTING_KEY + '=' + settings[SETTING_KEY] + ' (' + reason + ')');
@@ -250,6 +267,9 @@ Controller.prototype.apply = function (on, reason, cb) {
       if (reason !== 'manual') self.lastDesired = null;
     } else {
       self.tvState = on;
+      if (announce && self.notify && self.config.notify && before !== null && before !== on) {
+        self.notify(on ? 'Eye Comfort ON' : 'Eye Comfort OFF');
+      }
     }
     if (cb) cb(err || null);
   });
@@ -271,6 +291,7 @@ Controller.prototype.updateConfig = function (patch) {
   var next = assign(clone(this.config), pickKnown(patch));
   next.enabled = !!next.enabled;
   next.autostart = !!next.autostart;
+  next.notify = !!next.notify;
   next.sunsetOffset = Number(next.sunsetOffset);
   next.sunriseOffset = Number(next.sunriseOffset);
   if (Array.isArray(next.keepOffApps)) {
@@ -306,7 +327,7 @@ Controller.prototype.updateConfig = function (patch) {
   if (newLocation && needsNaming(next.location)) this.labelLocation();
   // Force re-applying the schedule with the new settings.
   this.lastDesired = null;
-  this.tick();
+  this.tick(true);
   return null;
 };
 

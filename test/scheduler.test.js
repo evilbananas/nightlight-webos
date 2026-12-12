@@ -241,6 +241,43 @@ test('controller retries turning the setting off for a kept-off app', () => {
   assert.strictEqual(c.lastApply.ok, true);
 });
 
+test('controller shows a notification when the schedule changes the setting', () => {
+  const shown = [];
+  let now = Date.parse('2024-01-10T20:00:00Z');
+  let saved = { mode: 'manual', manualStart: '21:00', manualEnd: '07:00', keepOffApps: ['com.webos.app.hdmi1'] };
+  const c = new Controller({
+    now: () => now,
+    store: { load: () => saved, save: (d) => { saved = d; } },
+    luna: { call: (uri, params, cb) => cb(null, {}) },
+    notify: (m) => shown.push(m)
+  });
+  const advance = (iso) => { now = Date.parse(iso); c.tick(); };
+  // The TV's state isn't known at start, so the first write isn't announced.
+  c.setClock(0);
+  assert.deepStrictEqual(shown, []);
+  advance('2024-01-10T21:00:00Z');
+  assert.deepStrictEqual(shown, ['Eye Comfort ON']);
+
+  // Kept-off apps are announced; changes made from the app aren't.
+  c.setForegroundApp('com.webos.app.hdmi1');
+  c.setForegroundApp('com.webos.app.hdmi2');
+  c.apply(false, 'manual');
+  // Re-applies the schedule, turning the setting back on.
+  assert.strictEqual(c.updateConfig({ manualStart: '20:30' }), null);
+  assert.strictEqual(c.tvState, true);
+  assert.deepStrictEqual(shown, [
+    'Eye Comfort ON',
+    'Eye Comfort OFF',
+    'Eye Comfort ON'
+  ]);
+
+  // Turned off in the config.
+  assert.strictEqual(c.updateConfig({ notify: false }), null);
+  advance('2024-01-11T07:00:00Z');
+  assert.strictEqual(c.tvState, false);
+  assert.strictEqual(shown.length, 3);
+});
+
 test('controller tidies and checks the keep-off list in the config', () => {
   let saved = null;
   const c = new Controller({

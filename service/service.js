@@ -9,6 +9,9 @@ var pkg = require('./package.json');
 
 var SERVICE_ID = pkg.name;
 var TICK_MS = 30000;
+var TOAST_URI = 'luna://com.webos.notification/createToast';
+// Also in app/appinfo.json; the toast shows this app's icon.
+var APP_ID = 'org.nightlightwebos.app';
 
 var service = new Service(SERVICE_ID);
 
@@ -37,6 +40,11 @@ var controller = new Controller({
   store: new Store(isRoot() ? Store.CONFIG_DIR : null),
   resolveTimezone: function (tz) { return tzlocation.resolve(tz); },
   nameLocation: function (lat, lon, name, cb) { places.describe(lat, lon, name, cb); },
+  notify: function (message) {
+    luna.call(TOAST_URI, { sourceId: APP_ID, message: message }, function (err) {
+      if (err) log('Failed to show a notification: ' + err.message);
+    });
+  },
   log: log
 });
 

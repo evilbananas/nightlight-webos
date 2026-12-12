@@ -22,6 +22,8 @@ var DEFAULT_CONFIG = {
   // every start: { timezone, region }.
   timezoneRegion: null,
   autostart: true,
+  // Show a message on the TV when the scheduler turns Eye Comfort Mode on or off.
+  notify: true,
   // App IDs during which Eye Comfort Mode is kept off. TV inputs are apps too: com.webos.app.hdmi1 and so on.
   keepOffApps: []
 };
