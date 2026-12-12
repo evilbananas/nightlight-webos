@@ -217,7 +217,7 @@
 
     if (!ready) setBadge(null);
     else if (!status.config.enabled) setBadge('Scheduler off', 'muted');
-    else if (la && la.ok && la.reason === 'manual' && tv === la.on && la.on !== status.eyeComfort.desired) setBadge('Manual');
+    else if (la && la.ok && (la.reason === 'manual' || la.reason === 'restore') && tv === la.on && la.on !== status.eyeComfort.desired) setBadge('Manual');
     else if (sched.ok) setBadge('Scheduled');
     else setBadge(null);
 

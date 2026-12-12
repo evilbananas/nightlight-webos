@@ -188,8 +188,87 @@ test('controller puts a manual change back after a kept-off app', () => {
   c.setForegroundApp('com.webos.app.hdmi1');
   c.setForegroundApp('com.webos.app.hdmi2');
   assert.deepStrictEqual(setCalls(calls), ['off', 'on', 'off', 'on']);
-  assert.strictEqual(c.lastApply.reason, 'manual');
+  assert.strictEqual(c.lastApply.reason, 'restore');
   assert.strictEqual(c.status().eyeComfort.desired, false);
+});
+
+test('controller retries putting a manual change back after a kept-off app', () => {
+  const { c, calls, advance } = makeController('2024-01-10T12:00:00Z', { mode: 'manual', manualStart: '21:00', manualEnd: '07:00', keepOffApps: ['com.webos.app.hdmi1'] });
+  c.start();
+  c.apply(true, 'manual');
+  c.setForegroundApp('com.webos.app.hdmi1');
+  c.failNext = true;
+  c.setForegroundApp('com.webos.app.hdmi2');
+  c.failNext = false;
+  advance('2024-01-10T12:00:30Z');
+  advance('2024-01-10T12:01:00Z');
+  assert.deepStrictEqual(setCalls(calls), ['off', 'on', 'off', 'on', 'on']);
+  assert.strictEqual(c.lastApply.ok, true);
+  // A scheduled change that comes due before the retry works wins instead.
+  c.setForegroundApp('com.webos.app.hdmi1');
+  c.failNext = true;
+  c.setForegroundApp('com.webos.app.hdmi2');
+  c.failNext = false;
+  advance('2024-01-10T21:00:00Z');
+  assert.deepStrictEqual(setCalls(calls).slice(5), ['off', 'on', 'on']);
+  assert.strictEqual(c.lastApply.reason, 'schedule');
+});
+
+test('controller puts the setting back when disabled while a kept-off app is in front', () => {
+  const { c, calls } = makeController('2024-01-10T22:00:00Z', { mode: 'manual', manualStart: '21:00', manualEnd: '07:00', keepOffApps: ['com.webos.app.hdmi1'] });
+  c.start();
+  c.setForegroundApp('com.webos.app.hdmi1');
+  assert.strictEqual(c.updateConfig({ enabled: false }), null);
+  c.setForegroundApp('com.webos.app.hdmi2');
+  assert.deepStrictEqual(setCalls(calls), ['on', 'off', 'on']);
+});
+
+test('controller keeps the setting off for a kept-off app while the schedule has no location', () => {
+  const { c, calls } = makeController('2024-01-10T22:00:00Z', { mode: 'sun', keepOffApps: ['com.webos.app.hdmi1'] });
+  c.start();
+  assert.strictEqual(c.lastEval.ok, false);
+  c.apply(true, 'manual');
+  c.setForegroundApp('com.webos.app.hdmi1');
+  c.setForegroundApp('com.webos.app.hdmi2');
+  assert.deepStrictEqual(setCalls(calls), ['on', 'off', 'on']);
+});
+
+test('controller ignores a malformed keep-off list in the saved config instead of stopping', () => {
+  for (const keepOffApps of ['com.webos.app.hdmi1', null, ['com.webos.app.hdmi1 ', 3, '']]) {
+    const { c, calls } = makeController('2024-01-10T22:00:00Z', { mode: 'manual', manualStart: '21:00', manualEnd: '07:00', keepOffApps });
+    c.start();
+    assert.ok(c.lastEval.ok, JSON.stringify(keepOffApps));
+    assert.deepStrictEqual(setCalls(calls), ['on']);
+    assert.strictEqual(c.updateConfig({ notify: false }), null);
+  }
+  const { c } = makeController('2024-01-10T22:00:00Z', { keepOffApps: ['com.webos.app.hdmi1 ', 3, ''] });
+  assert.deepStrictEqual(c.config.keepOffApps, ['com.webos.app.hdmi1']);
+});
+
+test('controller reads the TV before an announced change, so a change made in its menu isn\'t announced again', () => {
+  const shown = [];
+  let now = Date.parse('2024-01-10T20:00:00Z');
+  let tv = 'off';
+  const c = new Controller({
+    now: () => now,
+    store: { load: () => ({ mode: 'manual', manualStart: '21:00', manualEnd: '07:00' }), save: () => {} },
+    luna: {
+      call: (uri, params, cb) => {
+        if (uri.endsWith('/getSystemSettings')) return cb(null, { settings: { eyeComfortMode: tv } });
+        tv = params.settings.eyeComfortMode;
+        cb(null, {});
+      }
+    },
+    notify: (m) => shown.push(m)
+  });
+  c.setClock(0);
+  now = Date.parse('2024-01-10T21:00:00Z');
+  c.tick();
+  assert.deepStrictEqual(shown, ['Eye Comfort ON']);
+  tv = 'off'; // turned off in the TV's menu
+  now = Date.parse('2024-01-11T07:00:00Z');
+  c.tick();
+  assert.deepStrictEqual(shown, ['Eye Comfort ON']);
 });
 
 test('controller applies a scheduled change that came due during a kept-off app', () => {

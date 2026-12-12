@@ -3,7 +3,7 @@
 // ares-install often fails right after uploading with "Unable to exec" (the TV's SSH server refuses
 // the next command on the same connection), and running it again usually works, so this retries.
 // Usage: npm run deploy (after npm run package)
-const { spawnSync } = require('child_process');
+const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
@@ -17,21 +17,28 @@ if (!fs.existsSync(path.join(root, ipk))) {
   process.exit(1);
 }
 
-for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
-  // shell: true so ares-install resolves from node_modules/.bin (npm adds it to PATH) and on Windows.
-  const r = spawnSync('ares-install', [ipk], { cwd: root, shell: true, encoding: 'utf8' });
-  if (r.error) {
-    console.error(`deploy: could not run ares-install: ${r.error.message}`);
-    process.exit(1);
-  }
-  const output = (r.stdout || '') + (r.stderr || '');
-  if (r.status === 0) {
-    process.stdout.write(output);
-    process.exit(0);
-  }
-  if (!/Unable to exec/.test(output) || attempt === ATTEMPTS) {
-    process.stderr.write(output);
-    process.exit(r.status || 1);
-  }
-  console.log(`deploy: ares-install failed with "Unable to exec", trying again (${attempt + 1} of ${ATTEMPTS})`);
+/** Runs ares-install once, showing its output as it comes and also collecting it. */
+function install() {
+  return new Promise((resolve) => {
+    // shell: true so ares-install resolves from node_modules/.bin (npm adds it to PATH) and on Windows.
+    const child = spawn('ares-install', [ipk], { cwd: root, shell: true, stdio: ['inherit', 'pipe', 'pipe'] });
+    let output = '';
+    child.stdout.on('data', (d) => { output += d; process.stdout.write(d); });
+    child.stderr.on('data', (d) => { output += d; process.stderr.write(d); });
+    child.on('error', (error) => resolve({ error }));
+    child.on('close', (status) => resolve({ status, output }));
+  });
 }
+
+(async () => {
+  for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
+    const r = await install();
+    if (r.error) {
+      console.error(`deploy: could not run ares-install: ${r.error.message}`);
+      process.exit(1);
+    }
+    if (r.status === 0) process.exit(0);
+    if (!/Unable to exec/.test(r.output) || attempt === ATTEMPTS) process.exit(r.status || 1);
+    console.log(`deploy: ares-install failed with "Unable to exec", trying again (${attempt + 1} of ${ATTEMPTS})`);
+  }
+})();

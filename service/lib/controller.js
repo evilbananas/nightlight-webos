@@ -28,6 +28,13 @@ function pickKnown(src) {
   return out;
 }
 
+/** Trims the IDs in a keep-off list and drops empty and repeated ones. Entries that aren't strings are kept. */
+function tidyKeepOff(list) {
+  return list
+    .map(function (a) { return typeof a === 'string' ? a.trim() : a; })
+    .filter(function (a, i, all) { return a !== '' && all.indexOf(a) === i; });
+}
+
 /**
  * Scheduler state machine. Platform specifics are injected:
  *  - luna.call(uri, params, cb(err, payload))
@@ -58,6 +65,12 @@ function Controller(opts) {
   // Without the saved config we'd schedule with defaults, so stay idle until restarted with access.
   this.configAvailable = !(this.store && this.store.available && !this.store.available());
   this.config = assign(clone(schedule.DEFAULT_CONFIG), pickKnown(this.store && this.store.load()));
+  // keepOffApps is only set by editing config.json, so a mistake there drops the bad entries
+  // instead of failing validation, which would stop the whole schedule.
+  var apps = this.config.keepOffApps;
+  var tidy = Array.isArray(apps) ? tidyKeepOff(apps).filter(function (a) { return typeof a === 'string'; }) : [];
+  if (JSON.stringify(tidy) !== JSON.stringify(apps)) this.log('keepOffApps in the config isn\'t a list of app IDs; using ' + JSON.stringify(tidy));
+  this.config.keepOffApps = tidy;
   // Coordinates saved before places were named have a null label, and places saved before regions
   // were stored have no region. '' means none was found.
   if (needsNaming(this.config.location)) this.labelLocation();
@@ -70,7 +83,9 @@ function Controller(opts) {
   this.tvState = null;
   this.foregroundApp = null;
   this.lastKeptOff = false;
-  this.beforeKeepOff = null; // { on, scheduled } from just before a kept-off app came to the front
+  this.beforeKeepOff = null; // { on, scheduled } from just before a kept-off app came to the front; null = unknown
+  this.pendingRestore = null; // state to put back after a kept-off app, when doing so failed; retried each tick
+  this.writeSeq = 0;
 }
 
 /** A label of '' means no town was found nearby, so there's no region to find either. */
@@ -224,24 +239,40 @@ Controller.prototype.nextTickDelay = function () {
 
 Controller.prototype.evaluate = function (quiet) {
   if (!this.configAvailable || !this.config.enabled) {
+    // Disabled while a kept-off app is in front: put back the setting from before it, so the TV
+    // isn't left in the off state the service forced.
+    if (this.lastKeptOff && this.beforeKeepOff && this.beforeKeepOff.on) this.write(true, 'restore', !quiet);
     this.lastEval = null;
     this.lastDesired = null;
     this.lastKeptOff = false;
     this.beforeKeepOff = null;
+    this.pendingRestore = null;
     return;
   }
   var loc = this.effectiveLocation();
   var ev = schedule.evaluate(this.config, loc, this.now(), this.getOffset());
   if (!ev.ok && this.config.mode === 'sun' && !loc) ev.error = this.locationError();
   this.lastEval = ev;
-  if (!ev.ok) return;
+  // Keep-off doesn't need the schedule, so it also works while the schedule can't be worked out
+  // (no place yet, or an unknown TV timezone). `scheduled` is null then.
+  var scheduled = ev.ok ? ev.desired : null;
   var keptOff = this.isKeptOff(this.foregroundApp);
-  if (keptOff && !this.lastKeptOff) return this.enterKeepOff(ev.desired, quiet);
-  if (!keptOff && this.lastKeptOff) return this.leaveKeepOff(ev.desired, quiet);
-  var desired = keptOff ? false : ev.desired;
-  if (desired !== this.lastDesired) {
-    this.lastDesired = desired;
-    this.write(desired, keptOff ? 'keep-off' : 'schedule', !quiet);
+  if (keptOff && !this.lastKeptOff) return this.enterKeepOff(scheduled, quiet);
+  if (!keptOff && this.lastKeptOff) return this.leaveKeepOff(scheduled, quiet);
+  if (keptOff) {
+    if (this.lastDesired !== false) {
+      this.lastDesired = false;
+      this.write(false, 'keep-off', !quiet);
+    }
+    return;
+  }
+  if (!ev.ok) return;
+  if (ev.desired !== this.lastDesired) {
+    this.pendingRestore = null;
+    this.lastDesired = ev.desired;
+    this.write(ev.desired, 'schedule', !quiet);
+  } else if (this.pendingRestore !== null) {
+    this.restore(this.pendingRestore, quiet);
   }
 };
 
@@ -255,6 +286,7 @@ Controller.prototype.enterKeepOff = function (scheduled, quiet) {
   this.lastKeptOff = true;
   this.lastDesired = false;
   this.beforeKeepOff = null;
+  this.pendingRestore = null;
   this.refreshTvState(function (err, on) {
     // Another app came to the front while the TV was answering.
     if (!self.lastKeptOff) return;
@@ -265,18 +297,29 @@ Controller.prototype.enterKeepOff = function (scheduled, quiet) {
 
 /**
  * Puts back the state from before the kept-off app, including a manual change, unless a scheduled
- * change came due meanwhile, which then wins as it would over any manual change.
+ * change came due meanwhile, which then wins as it would over any manual change. While the
+ * schedule can't be worked out (`scheduled` is null), the earlier state is put back.
  */
 Controller.prototype.leaveKeepOff = function (scheduled, quiet) {
   var before = this.beforeKeepOff;
   this.lastKeptOff = false;
   this.beforeKeepOff = null;
   this.lastDesired = scheduled;
-  if (before && before.scheduled === scheduled) {
-    this.write(before.on, before.on === scheduled ? 'schedule' : 'manual', !quiet);
-  } else {
+  if (before && before.on !== null && (before.scheduled === scheduled || scheduled === null)) {
+    if (before.on === scheduled) this.write(scheduled, 'schedule', !quiet);
+    else this.restore(before.on, quiet);
+  } else if (scheduled !== null) {
     this.write(scheduled, 'schedule', !quiet);
   }
+};
+
+/** Puts back the state from before a kept-off app. A failed write is retried on later ticks. */
+Controller.prototype.restore = function (on, quiet) {
+  var self = this;
+  this.pendingRestore = null;
+  this.write(on, 'restore', !quiet, function (err) {
+    if (err) self.pendingRestore = on;
+  });
 };
 
 /** Sets Eye Comfort Mode as asked from the app, without a message on the TV. */
@@ -286,10 +329,22 @@ Controller.prototype.apply = function (on, reason, cb) {
 
 /**
  * Sets Eye Comfort Mode. With `announce`, and notifications on in the config, a message is shown
- * on the TV if the setting changed. Nothing is shown while the TV's state is unknown (at start),
- * since the setting may already have been what the schedule wants.
+ * on the TV if the setting changed. The TV is asked first, since a change made in its own menu
+ * isn't known otherwise. Nothing is shown while the TV's state is unknown, since the setting
+ * may already have been what the schedule wants.
  */
 Controller.prototype.write = function (on, reason, announce, cb) {
+  var self = this;
+  var seq = ++this.writeSeq;
+  if (!(announce && this.notify && this.config.notify)) return this.send(on, reason, false, cb);
+  this.refreshTvState(function () {
+    // A newer write was asked for while the TV was answering, and it wins.
+    if (seq !== self.writeSeq) return cb ? cb(null) : undefined;
+    self.send(on, reason, true, cb);
+  });
+};
+
+Controller.prototype.send = function (on, reason, announce, cb) {
   var self = this;
   var before = this.tvState;
   var settings = {};
@@ -299,11 +354,12 @@ Controller.prototype.write = function (on, reason, announce, cb) {
     self.lastApply = { on: on, reason: reason, at: self.now(), ok: !err, error: err ? err.message : null };
     if (err) {
       self.log('Failed to set ' + SETTING_KEY + ': ' + err.message);
-      // Retry on the next tick.
-      if (reason !== 'manual') self.lastDesired = null;
+      // Retry on the next tick. A failed restore is retried through pendingRestore instead, and a
+      // change asked for from the app reports the error there.
+      if (reason === 'schedule' || reason === 'keep-off') self.lastDesired = null;
     } else {
       self.tvState = on;
-      if (announce && self.notify && self.config.notify && before !== null && before !== on) {
+      if (announce && before !== null && before !== on) {
         self.notify(on ? 'Eye Comfort ON' : 'Eye Comfort OFF');
       }
     }
@@ -330,11 +386,7 @@ Controller.prototype.updateConfig = function (patch) {
   next.notify = !!next.notify;
   next.sunsetOffset = Number(next.sunsetOffset);
   next.sunriseOffset = Number(next.sunriseOffset);
-  if (Array.isArray(next.keepOffApps)) {
-    next.keepOffApps = next.keepOffApps
-      .map(function (a) { return typeof a === 'string' ? a.trim() : a; })
-      .filter(function (a, i, all) { return a !== '' && all.indexOf(a) === i; });
-  }
+  if (Array.isArray(next.keepOffApps)) next.keepOffApps = tidyKeepOff(next.keepOffApps);
   if (next.location) {
     next.location = {
       latitude: Number(next.location.latitude),
